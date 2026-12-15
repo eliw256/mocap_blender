@@ -1,0 +1,25 @@
+{
+ "clips": [
+  "dance",
+  "excited",
+  "expressions",
+  "phone",
+  "winner"
+ ],
+ "space": [
+  "body.hampel_k",
+  "body.smooth_hz",
+  "body.conf_hz",
+  "body.hold_s",
+  "body.sam_trust",
+  "hands.sharp_hz",
+  "hands.soft_hz",
+  "hands.shape_hz",
+  "root.x_hz",
+  "root.depth_hz",
+  "root.z_hz",
+  "root.vert_hz",
+  "contacts.hz"
+ ],
+ "started": "2026-11-30T20:17:02.905128"
+}

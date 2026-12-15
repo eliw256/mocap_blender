@@ -1,0 +1,33 @@
+# Python environments (rebuilt by setup.sh)
+.venv/
+.venv-sam3d/
+*.macos-old/
+__pycache__/
+*.pyc
+
+# Downloaded models and upstream code (setup.sh fetches them)
+mocap/models/
+third_party/
+
+# Purchased avatar and its docs: licensed, not ours to redistribute
+*.blend
+*.blend1
+skip4D*.pdf
+
+# Video and media: source clips (AIST: no redistribution), renders, previews
+*.mp4
+*.mov
+*.webm
+*.jpg
+*.png
+downloads/
+stock_videos/*
+!stock_videos/AIST_SOURCE.txt
+takes/
+out/
+renders/
+scene_renders/
+
+# Caches and OS junk
+reviews/labels/gemma_cache.json
+.DS_Store

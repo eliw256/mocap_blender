@@ -1,0 +1,376 @@
+{
+ "videos": {
+  "smoketest/dance_compare.mp4": {
+   "marks": [
+    {
+     "frame": 154,
+     "side": "both",
+     "part": "arm",
+     "note": ""
+    },
+    {
+     "frame": 157,
+     "side": "both",
+     "part": "arm",
+     "note": ""
+    }
+   ],
+   "done": true,
+   "fps": 30,
+   "right": "trial51",
+   "updated": "2026-11-30T23:37:06"
+  },
+  "nov30/aist_BR_basic_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:26:02"
+  },
+  "nov30/aist_HO_basic_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:26:16"
+  },
+  "nov30/aist_JB_basic_compare.mp4": {
+   "marks": [
+    {
+     "frame": 24,
+     "side": "both",
+     "part": "arm",
+     "note": "Arm jolts"
+    },
+    {
+     "frame": 107,
+     "side": "both",
+     "part": "arm",
+     "note": "Elbow twist"
+    },
+    {
+     "frame": 189,
+     "side": "both",
+     "part": "arm",
+     "note": "Arm stutters"
+    }
+   ],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:28:52"
+  },
+  "nov30/aist_JS_adv_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:29:17"
+  },
+  "nov30/aist_KR_basic_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:29:42"
+  },
+  "nov30/aist_LH_adv_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:30:08"
+  },
+  "nov30/aist_LO_basic_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:30:24"
+  },
+  "nov30/aist_MH_adv_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:30:52"
+  },
+  "nov30/aist_PO_basic_compare.mp4": {
+   "marks": [
+    {
+     "frame": 151,
+     "side": "both",
+     "part": "whole body",
+     "note": "Body twist"
+    }
+   ],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:32:02"
+  },
+  "nov30/aist_WA_adv_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:33:23"
+  },
+  "nov30/dance_compare.mp4": {
+   "marks": [
+    {
+     "frame": 155,
+     "side": "both",
+     "part": "arm",
+     "note": "Arms suddenly bend"
+    },
+    {
+     "frame": 196,
+     "side": "both",
+     "part": "arm",
+     "note": "Sudden jolt"
+    }
+   ],
+   "done": true,
+   "fps": 30,
+   "right": "trial955",
+   "updated": "2026-12-01T09:35:02"
+  },
+  "nov30/excited_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:35:29"
+  },
+  "nov30/expressions_compare.mp4": {
+   "marks": [
+    {
+     "frame": 20,
+     "side": "both",
+     "part": "whole body",
+     "note": "Should not levitate"
+    },
+    {
+     "frame": 53,
+     "side": "both",
+     "part": "whole body",
+     "note": "Should not levitate"
+    }
+   ],
+   "done": true,
+   "fps": 25,
+   "right": "trial955",
+   "updated": "2026-12-01T09:36:29"
+  },
+  "nov30/phone_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 25,
+   "right": "trial955",
+   "updated": "2026-12-01T09:36:48"
+  },
+  "nov30/winner_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial955",
+   "updated": "2026-12-01T09:36:59"
+  },
+  "dec1/aist2_BR_sBM_c01_compare.mp4": {
+   "marks": [
+    {
+     "frame": 5,
+     "side": "both",
+     "part": "hand",
+     "note": "Backwards hand, persistent through whole clip"
+    },
+    {
+     "frame": 21,
+     "side": "both",
+     "part": "leg",
+     "note": "Wrinkles in knees, persistent in whole clip"
+    },
+    {
+     "frame": 33,
+     "side": "both",
+     "part": "hand",
+     "note": "Backwards hand, persistent in whole clip"
+    }
+   ],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:12:24"
+  },
+  "dec1/aist2_BR_sFM_c01_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:13:15"
+  },
+  "dec1/aist2_HO_sFM_c01_compare.mp4": {
+   "marks": [
+    {
+     "frame": 0,
+     "side": "both",
+     "part": "whole body",
+     "note": "Clips into ground"
+    },
+    {
+     "frame": 47,
+     "side": "both",
+     "part": "whole body",
+     "note": "Clips into ground"
+    },
+    {
+     "frame": 136,
+     "side": "both",
+     "part": "whole body",
+     "note": "Clips into ground"
+    }
+   ],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:14:22"
+  },
+  "dec1/aist2_HO_sFM_c03_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:14:41"
+  },
+  "dec1/aist2_JB_sFM_c04_compare.mp4": {
+   "marks": [
+    {
+     "frame": 80,
+     "side": "both",
+     "part": "leg",
+     "note": "Clips into ground"
+    },
+    {
+     "frame": 111,
+     "side": "both",
+     "part": "whole body",
+     "note": "Entire body levitates"
+    }
+   ],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:17:10"
+  },
+  "dec1/aist2_JS_sBM_c01_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:17:28"
+  },
+  "dec1/aist2_JS_sBM_c04_compare.mp4": {
+   "marks": [
+    {
+     "frame": 86,
+     "side": "both",
+     "part": "hand",
+     "note": "Hand is weirdly bent in the whole video. Hand twitch"
+    },
+    {
+     "frame": 139,
+     "side": "both",
+     "part": "hand",
+     "note": "Hand twitch"
+    },
+    {
+     "frame": 207,
+     "side": "both",
+     "part": "hand",
+     "note": "Hand twitch"
+    },
+    {
+     "frame": 255,
+     "side": "both",
+     "part": "hand",
+     "note": "Hand twitch"
+    }
+   ],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:19:59"
+  },
+  "dec1/aist2_KR_sFM_c01_compare.mp4": {
+   "marks": [
+    {
+     "frame": 270,
+     "side": "both",
+     "part": "hand",
+     "note": "Hand should not phase through leg/body"
+    }
+   ],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:21:11"
+  },
+  "dec1/aist2_KR_sFM_c07_compare.mp4": {
+   "marks": [
+    {
+     "frame": 45,
+     "side": "both",
+     "part": "whole body",
+     "note": "Levitation"
+    }
+   ],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:22:07"
+  },
+  "dec1/aist2_LO_sBM_c01_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-01T20:22:41"
+  },
+  "dec1/aist2_MH_sFM_c05_compare.mp4": {
+   "marks": [
+    {
+     "frame": 42,
+     "side": "both",
+     "part": "head",
+     "note": "Sudden head twitch"
+    }
+   ],
+   "done": false,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-07T15:27:44"
+  },
+  "dec1/aist2_LH_sBM_c01_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-07T15:26:54"
+  },
+  "dec1/aist2_MH_sBM_c03_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-07T15:27:22"
+  },
+  "dec1/aist2_PO_sFM_c05_compare.mp4": {
+   "marks": [],
+   "done": true,
+   "fps": 29.97002997002997,
+   "right": "trial591",
+   "updated": "2026-12-07T15:28:39"
+  }
+ }
+}

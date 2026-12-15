@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mocap Glitch Marks</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e2dd;
+    --accent: #2f6fd6; --bad: #d64545; --ok: #2e8b57; --chip: #efefea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171716; --panel: #212120; --ink: #ececea; --muted: #9a9a94; --line: #34342f;
+            --accent: #6aa0ff; --bad: #ff6b6b; --ok: #4cc38a; --chip: #2c2c29; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app { display: grid; grid-template-columns: 280px 1fr 320px; height: 100vh; }
+  aside, .marks { background: var(--panel); border-right: 1px solid var(--line); overflow: auto; }
+  .marks { border-right: 0; border-left: 1px solid var(--line); padding: 14px; }
+  h1 { font-size: 15px; margin: 14px 14px 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin: 0 14px 10px; }
+  .filters { display: flex; gap: 6px; margin: 0 14px 10px; flex-wrap: wrap; }
+  .filters label { font-size: 12px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
+  .study { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+           margin: 14px 14px 4px; }
+  .vid { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+         padding: 6px 14px; cursor: pointer; border-left: 3px solid transparent; }
+  .vid:hover { background: var(--chip); }
+  .vid.sel { background: var(--chip); border-left-color: var(--accent); }
+  .vid .n { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .vid .n .done { color: var(--ok); font-weight: 600; }
+  main { display: flex; flex-direction: column; min-width: 0; padding: 14px; gap: 10px; }
+  .stage { position: relative; flex: 1; min-height: 0; display: flex; justify-content: center;
+           align-items: center; background: #000; border-radius: 8px; overflow: hidden; }
+  video { max-width: 100%; max-height: 100%; cursor: crosshair; display: block; }
+  .tag { position: absolute; top: 8px; padding: 2px 8px; border-radius: 4px; font-size: 12px;
+         background: rgba(0,0,0,.6); color: #fff; pointer-events: none; }
+  .flash { position: absolute; inset: 0; pointer-events: none; border: 4px solid var(--bad);
+           opacity: 0; transition: opacity .4s; }
+  .timeline { position: relative; height: 26px; background: var(--panel); border: 1px solid var(--line);
+              border-radius: 6px; cursor: pointer; }
+  .timeline .head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+  .timeline .tick { position: absolute; top: 3px; bottom: 3px; width: 3px; margin-left: -1px;
+                    background: var(--bad); border-radius: 2px; }
+  .timeline .tick.left { bottom: 50%; } .timeline .tick.right { top: 50%; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line);
+           background: var(--panel); color: var(--ink); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .frame { font-variant-numeric: tabular-nums; min-width: 120px; }
+  .keys { color: var(--muted); font-size: 12px; }
+  kbd { background: var(--chip); border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 5px; font-size: 11px; font-family: inherit; }
+  .marks h2 { font-size: 14px; margin: 0 0 8px; }
+  .mark { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+  .mark.cur { border-color: var(--bad); }
+  .mark .top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .mark .top a { color: var(--accent); cursor: pointer; font-weight: 600; text-decoration: none; }
+  .mark select, .mark input { font: inherit; font-size: 12px; padding: 3px 5px; border-radius: 5px;
+        border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .mark .row { display: flex; gap: 6px; margin-top: 6px; }
+  .mark input { flex: 1; min-width: 0; }
+  .x { border: 0; background: none; color: var(--muted); padding: 0 4px; font-size: 16px; }
+  .empty { color: var(--muted); font-size: 13px; }
+  .status { color: var(--muted); font-size: 12px; margin-left: auto; }
+  @media (max-width: 900px) { .app { grid-template-columns: 1fr; height: auto; }
+    .stage { height: 60vh; flex: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>Glitch marks</h1>
+    <p class="sub">Mark every moment that looks wrong, then press Done when you've watched the whole video.</p>
+    <div class="filters">
+      <label><input type="checkbox" id="fCompare" checked> compare</label>
+      <label><input type="checkbox" id="fSingle"> single</label>
+      <label><input type="checkbox" id="fTodo"> not done</label>
+    </div>
+    <div id="list"></div>
+  </aside>
+
+  <main>
+    <div class="stage" id="stage">
+      <video id="v" preload="auto" playsinline muted></video>
+      <div class="tag" id="tagL" style="left:8px"></div>
+      <div class="tag" id="tagR" style="right:8px"></div>
+      <div class="flash" id="flash"></div>
+    </div>
+    <div class="timeline" id="tl"><div class="head" id="head"></div></div>
+    <div class="bar">
+      <button id="play" class="primary">Play</button>
+      <button id="speed">1×</button>
+      <span class="frame" id="frame">frame –</span>
+      <button id="done">Done</button>
+      <span class="status" id="status"></span>
+    </div>
+    <div class="keys" id="keys"></div>
+  </main>
+
+  <section class="marks">
+    <h2 id="mtitle">Marks</h2>
+    <div id="marks"><p class="empty">Pick a video on the left.</p></div>
+  </section>
+</div>
+
+<script>
+const PARTS = ["", "arm", "hand", "leg", "foot", "whole body", "head", "other"];
+const SPEEDS = [1, 0.5, 0.25];
+const $ = id => document.getElementById(id);
+const v = $("v");
+let videos = [], labels = {videos: {}}, cur = null, marks = [], done = false, speedI = 0, saveT = null;
+
+const isCompare = () => cur && cur.variant === "compare";
+const frameNow = () => cur ? Math.min(cur.frames - 1, Math.floor(v.currentTime * cur.fps + 1e-3)) : 0;
+const seekFrame = f => { if (!cur) return; f = Math.max(0, Math.min(cur.frames - 1, f));
+                         v.currentTime = (f + 0.5) / cur.fps; };
+
+async function init() {
+  [videos, labels] = await Promise.all([fetch("/api/videos").then(r => r.json()),
+                                        fetch("/api/labels").then(r => r.json())]);
+  renderList();
+}
+
+function renderList() {
+  const fc = $("fCompare").checked, fs = $("fSingle").checked, ft = $("fTodo").checked;
+  const el = $("list"); el.innerHTML = "";
+  const studies = [...new Set(videos.map(x => x.study))]
+      .sort((a, b) => Math.max(...videos.filter(x => x.study === b).map(x => x.mtime))
+                    - Math.max(...videos.filter(x => x.study === a).map(x => x.mtime)));
+  for (const s of studies) {
+    const vs = videos.filter(x => x.study === s && (x.variant === "compare" ? fc : fs)
+                              && !(ft && labels.videos[x.id]?.done));
+    if (!vs.length) continue;
+    const h = document.createElement("div"); h.className = "study"; h.textContent = s; el.appendChild(h);
+    for (const x of vs) {
+      const L = labels.videos[x.id];
+      const d = document.createElement("div");
+      d.className = "vid" + (cur && cur.id === x.id ? " sel" : "");
+      const name = x.variant === "compare" ? x.clip : `${x.clip} · ${x.variant}`;
+      d.innerHTML = `<span>${name}</span><span class="n">${L ? L.marks.length + " marks" : ""}
+                     ${L?.done ? '<span class="done">✓</span>' : ""}</span>`;
+      d.onclick = () => openVideo(x);
+      el.appendChild(d);
+    }
+  }
+  if (!el.children.length) el.innerHTML = '<p class="sub">No videos yet. The tuner writes them to reviews/tuning/&lt;study&gt;/videos.</p>';
+}
+
+function openVideo(x) {
+  cur = x;
+  const L = labels.videos[x.id];
+  marks = L ? L.marks.map(m => ({...m})) : [];
+  done = !!L?.done;
+  v.src = "/video/" + encodeURI(x.id);
+  v.playbackRate = SPEEDS[speedI];
+  $("tagL").textContent = isCompare() ? "current solver" : x.variant;
+  $("tagR").textContent = isCompare() ? "candidate" + (x.right ? " (" + x.right + ")" : "") : "";
+  $("tagR").style.display = isCompare() ? "" : "none";
+  $("keys").innerHTML = (isCompare()
+      ? "Click the side that looks wrong, or <kbd>A</kbd> left · <kbd>D</kbd> right · <kbd>S</kbd> both. "
+      : "Click the avatar or press <kbd>M</kbd> to mark. ")
+    + "<kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> 1 frame · <kbd>Shift</kbd>+arrows 10 · "
+    + "<kbd>,</kbd><kbd>.</kbd> previous/next mark · <kbd>Backspace</kbd> delete mark here · <kbd>[</kbd><kbd>]</kbd> speed";
+  renderList(); renderMarks(); renderTimeline();
+}
+
+function addMark(side) {
+  if (!cur) return;
+  v.pause();
+  const f = frameNow();
+  const ex = marks.find(m => Math.abs(m.frame - f) <= 2 && m.side === side);
+  if (!ex) marks.push({frame: f, side, part: "", note: ""});
+  marks.sort((a, b) => a.frame - b.frame);
+  const fl = $("flash"); fl.style.opacity = 1; setTimeout(() => fl.style.opacity = 0, 150);
+  changed();
+}
+
+function changed() { renderMarks(); renderTimeline(); renderList(); scheduleSave(); }
+
+function scheduleSave() {
+  $("status").textContent = "saving…";
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    const body = {video: cur.id, marks, done, fps: cur.fps, right: cur.right};
+    try {
+      const r = await fetch("/api/labels", {method: "POST", headers: {"Content-Type": "application/json"},
+                                            body: JSON.stringify(body)});
+      if (!r.ok) throw new Error(r.status);
+      if (marks.length || done) labels.videos[cur.id] = {...body, marks: marks.map(m => ({...m}))};
+      else delete labels.videos[cur.id];
+      $("status").textContent = "saved";
+      renderList();
+    } catch (e) { $("status").textContent = "NOT saved (" + e.message + ") – is the server running?"; }
+  }, 300);
+}
+
+function sideLabel(s) { return s === "left" ? "current" : s === "right" ? "candidate" : s === "both" ? "both" : ""; }
+
+function renderMarks() {
+  $("done").className = done ? "on" : "";
+  $("done").textContent = done ? "Done ✓" : "Done";
+  $("mtitle").textContent = cur ? `Marks · ${cur.clip}` : "Marks";
+  const el = $("marks"); el.innerHTML = "";
+  if (!cur) return;
+  if (!marks.length) { el.innerHTML = '<p class="empty">No marks yet. If the whole video looks fine, just press Done.</p>'; return; }
+  const f0 = frameNow();
+  marks.forEach((m, i) => {
+    const d = document.createElement("div");
+    d.className = "mark" + (Math.abs(m.frame - f0) <= 2 ? " cur" : "");
+    d.innerHTML = `<div class="top"><a>frame ${m.frame}</a><span class="keys">${sideLabel(m.side)}</span>
+        <button class="x" title="delete">×</button></div>
+      <div class="row"><select>${PARTS.map(p => `<option ${p === m.part ? "selected" : ""} value="${p}">${p || "body part…"}</option>`).join("")}</select>
+      <input placeholder="what's wrong (optional)" value="${(m.note || "").replace(/"/g, "&quot;")}"></div>`;
+    d.querySelector("a").onclick = () => { v.pause(); seekFrame(m.frame); };
+    d.querySelector(".x").onclick = () => { marks.splice(i, 1); changed(); };
+    d.querySelector("select").onchange = e => { m.part = e.target.value; scheduleSave(); };
+    const inp = d.querySelector("input");
+    inp.oninput = e => { m.note = e.target.value; scheduleSave(); };
+    inp.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") inp.blur(); };
+    el.appendChild(d);
+  });
+}
+
+function renderTimeline() {
+  const tl = $("tl");
+  tl.querySelectorAll(".tick").forEach(t => t.remove());
+  if (!cur) return;
+  for (const m of marks) {
+    const t = document.createElement("div");
+    t.className = "tick " + (m.side === "left" || m.side === "right" ? m.side : "");
+    t.style.left = (100 * m.frame / Math.max(1, cur.frames - 1)) + "%";
+    tl.appendChild(t);
+  }
+}
+
+function placeOverlays() {
+  const s = $("stage").getBoundingClientRect(), r = v.getBoundingClientRect();
+  $("tagL").style.left = (r.left - s.left + 8) + "px";
+  $("tagR").style.right = (s.right - r.right + 8) + "px";
+  Object.assign($("flash").style, {left: (r.left - s.left) + "px", top: (r.top - s.top) + "px",
+                                   width: r.width + "px", height: r.height + "px", inset: "auto"});
+}
+
+function tick() {
+  placeOverlays();
+  if (cur) {
+    const f = frameNow();
+    $("frame").textContent = `frame ${f} / ${cur.frames - 1}`;
+    $("head").style.left = (100 * f / Math.max(1, cur.frames - 1)) + "%";
+    $("play").textContent = v.paused ? "Play" : "Pause";
+    document.querySelectorAll(".mark").forEach((d, i) =>
+      d.classList.toggle("cur", marks[i] && Math.abs(marks[i].frame - f) <= 2));
+  }
+  requestAnimationFrame(tick);
+}
+
+v.addEventListener("click", e => {
+  if (!cur) return;
+  if (!isCompare()) return addMark("whole");
+  const r = v.getBoundingClientRect();
+  addMark(e.clientX - r.left < r.width / 2 ? "left" : "right");
+});
+v.addEventListener("ended", () => { if (!done) $("status").textContent = "end of video – press Done if you've marked everything"; });
+$("play").onclick = () => v.paused ? v.play() : v.pause();
+$("speed").onclick = () => { speedI = (speedI + 1) % SPEEDS.length; v.playbackRate = SPEEDS[speedI];
+                             $("speed").textContent = SPEEDS[speedI] + "×"; };
+$("done").onclick = () => { if (!cur) return; done = !done; changed(); };
+$("tl").onclick = e => { const r = $("tl").getBoundingClientRect();
+                         seekFrame(Math.round((e.clientX - r.left) / r.width * (cur.frames - 1))); };
+["fCompare", "fSingle", "fTodo"].forEach(id => $(id).onchange = renderList);
+
+document.addEventListener("keydown", e => {
+  if (!cur || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  const k = e.key.toLowerCase(), step = e.shiftKey ? 10 : 1;
+  if (k === " ") { e.preventDefault(); v.paused ? v.play() : v.pause(); }
+  else if (k === "arrowright") { e.preventDefault(); v.pause(); seekFrame(frameNow() + step); }
+  else if (k === "arrowleft") { e.preventDefault(); v.pause(); seekFrame(frameNow() - step); }
+  else if (k === "m" && !isCompare()) addMark("whole");
+  else if (k === "a" && isCompare()) addMark("left");
+  else if (k === "d" && isCompare()) addMark("right");
+  else if (k === "s" && isCompare()) addMark("both");
+  else if (k === "backspace" || k === "delete") {
+    const f = frameNow(), i = marks.findIndex(m => Math.abs(m.frame - f) <= 2);
+    if (i >= 0) { marks.splice(i, 1); changed(); }
+  }
+  else if (k === "." || k === ",") {
+    const f = frameNow();
+    const m = k === "." ? marks.find(m => m.frame > f + 0) : [...marks].reverse().find(m => m.frame < f);
+    if (m) { v.pause(); seekFrame(m.frame); }
+  }
+  else if (k === "]" || k === "[") {
+    speedI = Math.max(0, Math.min(SPEEDS.length - 1, speedI + (k === "[" ? 1 : -1)));
+    v.playbackRate = SPEEDS[speedI]; $("speed").textContent = SPEEDS[speedI] + "×";
+  }
+});
+
+init();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

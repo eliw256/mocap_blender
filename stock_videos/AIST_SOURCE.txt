@@ -1,0 +1,34 @@
+The aist_*.mp4 clips come from the AIST Dance Video Database (https://aistdancedb.ongaaccel.jp),
+front camera c01, converted to 29.97 fps (advanced routines cut to 20 s from 5 s in).
+Free for academic research. Commercial use of the videos or anything derived from them needs a
+licence from AIST. Don't redistribute the video files (sharing the original URLs is fine).
+Credit: "AIST Dance Video Database". Paper: Tsuchida et al., ISMIR 2019.
+
+Originals (downloads/aist_raw/):
+gBR_sBM_c01_d05_mBR0_ch02.mp4
+gHO_sBM_c01_d21_mHO2_ch04.mp4
+gJB_sBM_c01_d07_mJB0_ch10.mp4
+gJS_sFM_c01_d03_mJS4_ch12.mp4
+gKR_sBM_c01_d28_mKR0_ch07.mp4
+gLH_sFM_c01_d17_mLH3_ch11.mp4
+gLO_sBM_c01_d14_mLO1_ch01.mp4
+gMH_sFM_c01_d22_mMH2_ch03.mp4
+gPO_sBM_c01_d10_mPO1_ch10.mp4
+gWA_sFM_c01_d27_mWA2_ch21.mp4
+
+# Second set (2026-12-01), 12 s excerpts at 29.97 fps; source -> local file:
+gBR_sBM_c01_d04_mBR1_ch09 -> stock_videos/aist2_BR_sBM_c01.mp4
+gPO_sFM_c05_d11_mPO2_ch10 -> stock_videos/aist2_PO_sFM_c05.mp4
+gLO_sBM_c01_d13_mLO2_ch10 -> stock_videos/aist2_LO_sBM_c01.mp4
+gMH_sFM_c05_d23_mMH1_ch09 -> stock_videos/aist2_MH_sFM_c05.mp4
+gLH_sBM_c01_d16_mLH0_ch09 -> stock_videos/aist2_LH_sBM_c01.mp4
+gHO_sFM_c03_d19_mHO2_ch07 -> stock_videos/aist2_HO_sFM_c03.mp4
+gWA_sBM_c01_d25_mWA1_ch08 -> stock_videos/aist2_WA_sBM_c01.mp4
+gKR_sFM_c07_d29_mKR0_ch08 -> stock_videos/aist2_KR_sFM_c07.mp4
+gJS_sBM_c01_d02_mJS1_ch09 -> stock_videos/aist2_JS_sBM_c01.mp4
+gJB_sFM_c04_d09_mJB1_ch21 -> stock_videos/aist2_JB_sFM_c04.mp4
+gKR_sFM_c01_d30_mKR4_ch19 -> stock_videos/aist2_KR_sFM_c01.mp4
+gMH_sBM_c03_d24_mMH3_ch10 -> stock_videos/aist2_MH_sBM_c03.mp4
+gHO_sFM_c01_d20_mHO5_ch13 -> stock_videos/aist2_HO_sFM_c01.mp4
+gJS_sBM_c04_d01_mJS3_ch05 -> stock_videos/aist2_JS_sBM_c04.mp4
+gBR_sFM_c01_d06_mBR4_ch20 -> stock_videos/aist2_BR_sFM_c01.mp4

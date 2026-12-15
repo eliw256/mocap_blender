@@ -1,0 +1,158 @@
+{
+  "name": "Armature",
+  "armature": "Armature",
+  "face_mesh": "Body",
+  "bones": {
+    "hips": "hips",
+    "chest": "chest",
+    "spine": "spine",
+    "neck": "neck",
+    "head": "head",
+    "jaw": "Jaw",
+    "eye_l": "Eye.L",
+    "eye_r": "Eye.R",
+    "shoulder_l": "shoulder.L",
+    "upper_arm_l": "upper_arm.L",
+    "forearm_l": "forearm.L",
+    "hand_l": "hand.L",
+    "shoulder_r": "shoulder.R",
+    "upper_arm_r": "upper_arm.R",
+    "forearm_r": "forearm.R",
+    "hand_r": "hand.R",
+    "thigh_l": "thigh.L",
+    "shin_l": "shin.L",
+    "foot_l": "foot.L",
+    "toe_l": "toe.L",
+    "thigh_r": "thigh.R",
+    "shin_r": "shin.R",
+    "foot_r": "foot.R",
+    "toe_r": "toe.R"
+  },
+  "fingers": {
+    "index_l": [
+      "f_index.02.L",
+      "f_index.03.L"
+    ],
+    "middle_l": [
+      "f_middle.02.L",
+      "f_middle.03.L"
+    ],
+    "ring_l": [
+      "f_ring.02.L",
+      "f_ring.03.L"
+    ],
+    "pinky_l": [
+      "f_pinky.02.L",
+      "f_pinky.03.L"
+    ],
+    "thumb_l": [
+      "thumb.02.L",
+      "thumb.03.L"
+    ],
+    "index_r": [
+      "f_index.02.R",
+      "f_index.03.R"
+    ],
+    "middle_r": [
+      "f_middle.02.R",
+      "f_middle.03.R"
+    ],
+    "ring_r": [
+      "f_ring.02.R",
+      "f_ring.03.R"
+    ],
+    "pinky_r": [
+      "f_pinky.02.R",
+      "f_pinky.03.R"
+    ],
+    "thumb_r": [
+      "thumb.02.R",
+      "thumb.03.R"
+    ]
+  },
+  "shape_keys": {
+    "browDownLeft": "browDownLeft",
+    "browDownRight": "browDownRight",
+    "browInnerUp": "browInnerUp",
+    "browOuterUpLeft": "browOuterUpLeft",
+    "browOuterUpRight": "browOuterUpRight",
+    "cheekPuff": "cheekPuff",
+    "cheekSquintLeft": "cheekSquintLeft",
+    "cheekSquintRight": "cheekSquintRight",
+    "eyeBlinkLeft": "eyeBlinkLeft",
+    "eyeBlinkRight": "eyeBlinkRight",
+    "eyeSquintLeft": "eyeSquintLeft",
+    "eyeSquintRight": "eyeSquintRight",
+    "eyeWideLeft": "eyeWideLeft",
+    "eyeWideRight": "eyeWideRight",
+    "jawForward": "jawForward",
+    "jawLeft": "jawLeft",
+    "jawRight": "jawRight",
+    "mouthDimpleLeft": "mouthDimpleLeft",
+    "mouthDimpleRight": "mouthDimpleRight",
+    "mouthFrownLeft": "mouthFrownLeft",
+    "mouthFrownRight": "mouthFrownRight",
+    "mouthLeft": "mouthLeft",
+    "mouthPressLeft": "mouthPressLeft",
+    "mouthPressRight": "mouthPressRight",
+    "mouthRight": "mouthRight",
+    "mouthShrugLower": "mouthShrugLower",
+    "mouthShrugUpper": "mouthShrugUpper",
+    "mouthSmileLeft": "mouthSmileLeft",
+    "mouthSmileRight": "mouthSmileRight",
+    "mouthStretchLeft": "mouthStretchLeft",
+    "mouthStretchRight": "mouthStretchRight",
+    "noseSneerLeft": "noseSneerLeft",
+    "noseSneerRight": "noseSneerRight",
+    "vrc.v_sil": "v_sil",
+    "vrc.v_pp": "v_pp",
+    "vrc.v_ff": "v_ff",
+    "vrc.v_th": "v_th",
+    "vrc.v_dd": "v_dd",
+    "vrc.v_kk": "v_kk",
+    "vrc.v_ch": "v_ch",
+    "vrc.v_ss": "v_ss",
+    "vrc.v_nn": "v_nn",
+    "vrc.v_rr": "v_rr",
+    "vrc.v_aa": "v_aa",
+    "vrc.v_e": "v_e",
+    "vrc.v_ih": "v_ih",
+    "vrc.v_oh": "v_oh",
+    "vrc.v_ou": "v_ou"
+  },
+  "lipsync": {
+    "mode": "visemes",
+    "gain": 1.0
+  },
+  "gaze": {
+    "mode": "bones",
+    "yaw_deg": 22,
+    "pitch_deg": 14
+  },
+  "blink_gain": 1.0,
+  "neck_share": 0.45,
+  "shoulder_share": 0.2,
+  "forearm_twist_share": 0.5,
+  "spine_bend_scale": 1.0,
+  "root_motion": true,
+  "foot_lock": true,
+  "attach": [
+    {
+      "collection": "Cheek Fluff",
+      "bone": "head"
+    },
+    {
+      "collection": "Ears",
+      "bone": "head"
+    },
+    {
+      "collection": "Hairstyles",
+      "bone": "head"
+    },
+    {
+      "collection": "Tails",
+      "bone": "hips"
+    }
+  ],
+  "notes": "auto: 51 ARKit shapes, 15 visemes"
+}

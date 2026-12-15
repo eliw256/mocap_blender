@@ -1,0 +1,536 @@
+# Video → VRChat avatar mocap for Blender
+
+Turn any video of a person into a Blender animation on a VRChat avatar: body, fingers,
+facial expressions, blinks, eye gaze, lip sync, and movement through the room.
+
+```
+video.mp4 ──► 1 TRACK ──► .track.npz ──► 2 SOLVE ──► .take.npz ──► 3 RETARGET (Blender) ──► out/*.blend
+             neural nets              cleanup, inference,        any avatar, via a
+             on every frame           smoothing, world motion     profile .json
+```
+
+## Setup (macOS or Linux)
+
+```bash
+./setup.sh            # tracking environment + MediaPipe models
+./setup.sh --sam3d    # also SAM 3D Body (needs approved Hugging Face access + `hf auth login`)
+.venv/bin/python -m mocap.devices    # shows which hardware each piece will use
+```
+
+Needs `uv`, `ffmpeg`, `git`, `curl` and Blender. The tool picks the fastest working
+hardware for each step:
+
+| step | macOS (Apple Silicon) | Linux + NVIDIA | Linux, no GPU |
+|---|---|---|---|
+| video decode | VideoToolbox | NVDEC (`cuda`) | software |
+| MediaPipe | Metal GPU | CPU (GPU opt-in: `MOCAP_MP_GPU=1`) | CPU |
+| RTMW3D | CoreML | CUDA (`onnxruntime-gpu`) | CPU |
+| SAM 3D Body | MPS (+ CPU for the body rig) | CUDA, optional `--fp16` | CPU (slow) |
+| Blender | `/Applications/Blender.app` | `blender` on PATH, `/snap`, `/usr/bin` | same |
+
+Every choice can be overridden with an environment variable: `MOCAP_DECODE`,
+`MOCAP_MP_GPU`, `MOCAP_ONNX`, `BLENDER` (see `mocap/devices.py`). MediaPipe's GPU path
+runs a one-frame self-test and falls back to the CPU if it fails.
+
+Expected on an RTX 2070 (estimated, not yet measured): SAM 3D Body about 0.3–0.6 s/frame
+instead of ~2 s on an M2, so a 16 s clip takes about 5–7 minutes instead of ~20. Add
+`--fp16` for half precision on the tensor cores, and `--sam3d-full` for the detailed
+hand pass.
+
+## Quick start
+
+```bash
+cd mocap_blender
+.venv/bin/python -m mocap run stock_videos/dance.mp4 --profile profiles/skip4d_chibi.json --preview
+```
+
+You get `out/dance.blend`, a **copy** of the avatar file with the animation on it (your
+original .blend is never modified), plus `renders/dance_body.mp4` if you pass `--preview`.
+For a three-panel review (source | body | face close-up):
+
+```bash
+./review.sh dance
+```
+
+### A different avatar
+
+```bash
+.venv/bin/python -m mocap profile path/to/Other.blend          # writes profiles/Other.json
+.venv/bin/python -m mocap run my_clip.mp4 --blend path/to/Other.blend --profile profiles/Other.json
+```
+
+Open the JSON and check it. It's short and readable (see *Profiles* below). Leaving out
+`--profile` auto-detects one on the fly.
+
+### Inside Blender
+
+Edit → Preferences → Add-ons → Install from Disk → `blender/vrc_mocap.py`. A **Mocap** tab
+appears in the 3D View sidebar (N panel) with these buttons:
+- **Track Video**: runs stages 1–2 using this folder's `.venv`.
+- **Auto-detect Profile**
+- **Apply Take**
+
+### Speed (M2, 16 GB)
+
+| stage | time |
+|---|---|
+| track | 20–40 fps of video (a 16 s clip takes ~15–25 s) |
+| solve | ~1–2 s |
+| retarget + keyframes | well under a second |
+| preview render | ~40 ms/frame (Workbench) |
+
+---
+
+## Design decisions (and why)
+
+### 1. Three stages with files in between
+Tracking is the only slow step. Solving and retargeting take seconds. With the
+intermediate results saved, you can re-tune smoothing, edit a profile, or move the same
+performance onto five different avatars without re-running a single neural network. The
+take file describes the *human*, not any avatar, so it's reusable.
+
+### 2. MediaPipe, and which models
+- **PoseLandmarker (heavy)**: 33 body joints, in pixels *and* in metric 3D.
+- **FaceLandmarker**: 478 face points plus **52 ARKit blendshapes**. The avatar has exactly
+  those ARKit shape keys, so face capture maps one-to-one.
+- **HolisticLandmarker** for hands, with a per-hand **HandLandmarker** as fallback.
+
+Why not a research model like WHAM or GVHMR? They're excellent but need CUDA and the
+license-gated SMPL body model. MediaPipe runs natively on Apple Silicon, needs no account,
+and covers face and fingers too, which those models don't.
+
+### 3. Crops, and a second opinion for hands
+In a full-body shot the face is ~40 px tall. The body skeleton already says where the head
+and wrists are, so the face model gets an enlarged crop around the head. For hands, the
+standalone hand model's palm detector missed most blurry, side-on dancing hands (~20%). The
+Holistic model finds hands *from the skeleton* instead, which tripled coverage on some
+clips. MediaPipe's own "Left/Right" hand label assumes a mirrored selfie camera, so it's
+ignored: each hand is assigned to whichever body wrist it's closest to.
+
+### 4. Speed: GPU, hardware decode, parallel chunks
+- The **Metal GPU delegate** took pose inference from 62 ms to 11 ms per frame. It only
+  accepts RGBA, so ffmpeg outputs RGBA directly.
+- **ffmpeg + VideoToolbox** decodes and downscales in one step, so a 4K clip never exists
+  as 4K arrays in Python.
+- Two **worker processes** each track half the video: one decodes and crops while the other
+  uses the GPU. More workers just queue for the same GPU (measured).
+- Blender keyframes are written in bulk with `foreach_set`, about 100× faster than
+  `keyframe_insert` per bone per frame.
+
+### 5. Inferring what the camera can't see
+Each joint gets a confidence: *(inside the frame?) × (model says visible?)*. Each limb
+segment blends the tracked direction with a **relaxed prior**: arms hang under gravity with
+a soft elbow, shins hang from the knee, feet point forward. The weight is smoothed over time
+so limbs ease in and out of view. That single rule produces:
+
+| clip | what's visible | result |
+|---|---|---|
+| expressions | head and shoulders | arms rest at the sides; fists lift when they enter frame |
+| excited | mid-thigh up | legs standing; arms and phone gestures tracked |
+| phone | seated, feet cut off | thighs tracked forward, shins hang down → the avatar sits |
+| dance, winner | full body | everything tracked |
+
+Fingers fall back to the body model's rough hand orientation and ease into a relaxed curl
+during long gaps. The head falls back to an ear/nose estimate when hair hides the face. If
+the face stays hidden for a while, **natural blinks are synthesized** (every 2.5–5.5 s) so
+the avatar never stares.
+
+Chains are rebuilt with **constant bone lengths** (MediaPipe's limb lengths wobble from
+frame to frame; real bones don't).
+
+### 6. Zero-phase smoothing, because we're offline
+Real-time filters (One-Euro, Kalman) can only look backwards, so smoothing always adds lag.
+We have the whole clip, so every filter runs forward *and* backward: jitter is gone and
+nothing arrives late. Spikes are deleted first (a Hampel filter replaces any sample far from
+its neighbours' median), then a Gaussian smooths. A Gaussian never overshoots, so a sharp
+stop doesn't bounce. Each channel gets its own cutoff:
+- blinks: 12 Hz (they last ~120 ms)
+- face: 8 Hz
+- body: 6–8 Hz
+- camera depth: 1 Hz (noisiest)
+
+Quaternions are kept on one hemisphere before filtering. Otherwise a limb can spin 360°
+the long way round, the classic mocap "flip".
+
+### 7. Retargeting by direction, not position
+Copying a human's joint positions onto a chibi would tear it apart. Instead each bone is
+**rotated so it points the way the human's bone points**:
+- Torso, hands and feet get full orientation frames built from landmarks. The *same*
+  builder runs on the avatar's rest pose, so the two frames are comparable.
+- Limbs aim at the next joint, plus a **hinge twist**: the upper arm/thigh rotates about its
+  own axis so the elbow/knee bends in the measured plane. Without this, elbows bend
+  sideways.
+- 50% of wrist twist is shared with the forearm to avoid "candy-wrapper" wrists.
+
+Each bone's world rotation is converted to Blender's local pose with
+`R_rest⁻¹ · (Q_parent⁻¹ · Q_bone) · R_rest`. That formula doesn't care about bone roll
+conventions, which is what makes arbitrary VRChat rigs work.
+
+### 8. Moving through the world
+A pinhole camera makes something of real length *L* at depth *Z* appear *f·L/Z* pixels
+long. MediaPipe provides both metric and pixel lengths, so several body segments vote on
+the depth, weighted by how face-on each one is. Camera pans and zooms are measured from
+background optical flow (with the person masked out) and subtracted. The trajectory is then
+**scaled by avatar leg length ÷ human leg length** (0.58 for this chibi), so a short avatar
+takes short steps. The 0.58 comes from the measured legs: 0.44 m on the chibi vs. the
+dancer's ~0.8 m. Finally:
+- **Grounding** keeps the lowest foot on the floor every frame.
+- **Jump detection** compares the camera-measured hip height with the skeleton's hip-over-foot
+  height. When the floor estimate rises, both feet have left the ground.
+- **Foot locking**: during each detected contact the ankle is pinned and the leg is solved
+  with analytic two-bone IK, so feet don't skate.
+
+### 9. Lip sync: see first, hear second
+- **Visual**: ARKit mouth shapes → VRChat visemes (jawOpen → aa, funnel → oh,
+  pucker → ou, wide lips → E/ih, pressed → PP…). This works on silent video, and all five
+  stock clips turned out to have silent audio tracks.
+- **Audio** (when there is speech): classical phonetics, no ML. Vowels come from formants
+  F1/F2 (LPC), normalized per speaker so high and low voices map the same way; s/sh/f come
+  from noise bands.
+- **Fusion**: a sliding correlation between voice loudness and on-screen mouth opening
+  decides how much to trust the audio. Background music doesn't correlate with the mouth,
+  so it gets ignored (tested: mismatched speech was used on only 5% of frames).
+- A pout with a closed jaw is treated as an expression, not an "ou".
+
+### 10. Swapping avatars: profiles
+`python -m mocap profile X.blend` detects the rig **by structure first, names second**.
+Names vary wildly across rigs (`Hips`, `hips`, `J_Bip_C_Hips`, `mixamorig:Hips`, `pelvis`),
+but every humanoid has the same shape: a root with two chains going down and one going up,
+a branch bone with a neck and two arms, hands with five fingers. It also detects:
+- ARKit shapes, `vrc.v_*` visemes, and common blink/expression names (including MMD
+  Japanese names)
+- eye bones
+- separate accessory armatures
+
+A profile is plain JSON. Shape keys map to **formulas** over the tracked channels:
+
+```json
+"browDownLeft": "clamp(browDownLeft * 2.2)",
+"Blush": "smooth(max(mouthSmileLeft, mouthSmileRight) * max(eyeSquintLeft, eyeSquintRight), 0.25, 0.6) * 0.6",
+"vrc.v_aa": "v_aa"
+```
+
+Formulas are parsed with a whitelist (arithmetic, `max`, `min`, `clamp`, `smooth`), so a
+profile can't run arbitrary code. Other knobs:
+- `gaze` angles
+- `neck_share`, `shoulder_share`, `forearm_twist_share`
+- `lipsync.mode`: `visemes` or `arkit`
+- `foot_lock`, `root_motion`
+- `attach`: pins separate accessory armatures to bones
+
+I chose the programmatic route over handing the setup to an agent because it's
+deterministic, instant and free. When a rig is unusual, any agent (or you) can edit the
+JSON. The notes in `profiles/skip4d_chibi.json` show what's worth tuning.
+
+### 11. This model specifically (skip4D Chibi Base v1.2.1)
+- **Unmerged parts.** The file is the *un-optimized* base: ears, hair, cheek fluff and tail
+  each live on their own armature. On their own they'd stay frozen in place. The profile's
+  `attach` adds a Child Of constraint to `head`/`hips` with the inverse set at rest, the
+  same parenting the base's own Optimize tool does.
+- **Visemes own speech.** The ARKit mouth shapes are subtle on this model (funnel moves
+  0.009 vs. 0.027–0.036 for visemes), so speech goes through `vrc.v_*`. `jawOpen` is left
+  to the visemes so the jaw doesn't open twice.
+- **Gaze uses the artist's `eyeLook*` shape keys.** The eye bones pivot about 20 cm behind
+  the eye, so even small rotations pushed the pupils off the eyeball (see section 12).
+- **Brow gain.** MediaPipe under-reports frowning, so `browDown` gets ×2.2.
+- **Stylized expressions.** Blush, BIG SMILE, Angry and Sad are layered on lightly from
+  formulas.
+
+### 12. Version 2: from "choppy and twisty" to natural (measured, then fixed)
+The first version *looked* fine in still frames but played back badly. Instead of guessing,
+I measured: `blender -b out/X.blend --python blender/vrc_mocap.py -- report` prints each
+bone's biggest turn per frame. A real limb rarely turns more than ~20° in one frame at
+30 fps; values near 180° are flips. On dance.mp4, 1,593 bone-frames went over 20° and
+many hit 180°. Every cause, and its fix:
+
+| symptom | cause found in the data | fix |
+|---|---|---|
+| body/hips flip | MediaPipe re-guesses front vs back every frame; it swapped the dancer's left/right shoulders every few frames while she faced the camera | **Whole-clip Viterbi** over 4 readings per frame (as-is / L-R swap / depth mirror / both). The face tracker knows which eye is which, and the head can't face 180° from the chest. Greedy frame-by-frame choice got stuck on the wrong reading. |
+| limbs snap | a limb pointing at the camera is ambiguous (wrist in front of or behind elbow?); MediaPipe's 3D even contradicted its own 2D | **Weak-perspective lifting**: limb direction from the accurate 2D points, depth from bone length (`√(L²−l²)`), only the front/behind sign from 3D, made consistent by a per-limb Viterbi |
+| sudden collapses | 2–3 frames where the whole 3D skeleton caved in (shoulders 29 → 9 cm) | **Bone-length check**: bones don't change length, so frames that disagree are discarded and bridged |
+| side-on jitter | turning sideways shrinks the hip/shoulder/ear lines to a few cm, so their direction is noise | direction weighted by line length, filled from neighbouring frames |
+| wrist spins | mirror-image hands from the hand model (thumb on the pinky side, fingers bending backward) | reject anatomically impossible hands; check against the arm's own estimate |
+| out-of-view hands spin | the relaxed fallback had no defined sideways axis | fallback = "palm toward the thigh, thumb forward" |
+| arms snap when crossing the body | each frame's swing was computed fresh from the T-pose; near 180° the shortest swing is ambiguous | **temporal retargeting**: upper arms and thighs start from their own pose last frame; twist corrections rate-limited to 20°/frame |
+| prior blending glitches | averaging "arm up" (tracked) with "arm down" (prior) gives ~zero, a random direction | spherical blending (rotate from one toward the other) |
+| broken wrists and fingers | my own joint-limit code read a 277° quaternion (= −83°) as over the limit and "clamped" it into a half-turn | normalize to the short way round; **soft** (tanh) limits so joints decelerate into them |
+| head pops | isolated single-frame face detections yanked the head | blend weight = detection *density* over ~0.6 s; less-certain stretches are smoothed harder |
+| eyes leave the eye | 22° rotation about a pivot ~20 cm behind the eye, plus blinks read as "looking down" | gaze via the model's bounded `eyeLook*` shapes; blink frames bridged; spikes removed; soft limit |
+
+The general lessons:
+- **Judge each frame using the whole clip, not just its neighbours.**
+- **Trust 2D over a single-image 3D guess.**
+- **Use anatomy as evidence.**
+- **The less certain an estimate, the less it should be allowed to move.**
+- **Measure before and after every change.**
+
+Frames over 20°/frame, before → after:
+
+| clip | before | after |
+|---|---|---|
+| dance | 1,593 | 165 |
+| excited | 920 | 74 |
+| winner | 421 | 79 |
+| phone | 539 | 4 |
+| expressions | 144 | 12 |
+
+Most of what remains on dance is real: whip-fast arm swings with motion blur. Every new
+knob is in the profile: `smoothing` (Hz per bone group), `limits` (degrees), and `gaze`.
+
+### 13. Version 3: a second AI model, and matching what the video shows
+Feedback on v2 listed concrete mismatches. Each was traced in the data before fixing:
+
+| reported | what the data showed | fix |
+|---|---|---|
+| arms lost at the end of winner | MediaPipe placed the raised wrists correctly but reported 16% visibility, so they were treated as unseen and dropped to "hanging" | **RTMW3D** (OpenMMLab, whole-body 133 keypoints with metric depth) runs alongside MediaPipe on CoreML (36 ms/frame); per-joint fusion keeps the more confident model's answer (75% here). Out-of-frame limbs now **hold their last seen pose** relative to the torso and ease to relaxed only after ~1.5 s |
+| arms raised overhead went through the head | a chibi's head (21 cm) is wider than its shoulders (17 cm), so human arm directions pass straight through it | arms are steered around a head sphere measured from the mesh, ramping in smoothly |
+| no jumping (excited, winner) | the jump detector needed visible feet; excited never shows them, yet the hips bounce 15–25 cm in the image | vertical hip motion from the camera (relative to a rolling 3 s baseline) is used when the feet are unseen; a dip **bends the knees with planted feet**, a rise lifts them off the floor |
+| body gets lost in phone | inferred legs of a seated person wobble, so per-frame grounding made the avatar sink out of frame | when the feet aren't visible, hip height follows the legs only slowly (0.3 Hz) |
+| head flips backwards in dance | 35 frames where the head's up axis pointed down | anatomical head limits relative to the chest (65° nod/tilt, 85° turn), soft |
+| eyes blink separately | per-eye values differ mainly by noise | both eyes share one blink curve; asymmetry survives only when large and held (a real wink) |
+| hands don't reach the face (phone at ear) | copying arm directions can't reach a chibi's oversized head; and in 3D the phone hand was placed 10 cm *behind* the head | **semantic face contacts**, judged in the image: 2D distance from the hand's points to eight face-mesh anchors (ears, mouth, nose, chin, eyes, forehead). The avatar's hand is then placed on the *same named spot* of its own head and the arm is solved with IK. Phone clip: left hand on `ear_l` in 361/363 frames. Strength 0.85 (`contact_strength`) |
+| head flips back when the face is hidden | with hair over the face, only an ear/nose guess was left | the head's allowed range scales with confidence: 65° with a tracked face, 25° from the chest when guessing |
+| torso doesn't lean into the crouch | limbs were rebuilt from 2D, the torso wasn't | the torso is lifted from 2D too: its image length vs. true length gives the forward lean |
+| everything leans forward | MediaPipe's 3D is in camera axes; a camera aimed slightly down makes people lean 4–13° | **camera tilt** estimated from standing legs (or the spine) and removed |
+
+Frames over 20°/frame after v3:
+
+| clip | v3 |
+|---|---|
+| phone | 34 |
+| expressions | 61 |
+| winner | 235 |
+| excited | 294 |
+| dance | 474 |
+
+All of these clips now track far more (hands, raised arms, contacts, crouches). The
+remaining fast frames are mostly real motion: dance arm whips, excited's gestures.
+
+What I learned building the contact IK (it took several attempts):
+- Solving each frame from raw targets made elbows swing wildly. The targets are now
+  planned in a first pass over the whole clip, smoothed, and solved in a second pass.
+- The IK result is built as a full orientation (bone direction + hinge axis), never as
+  "the shortest turn from the copied arm". Those two can be nearly opposite, where the
+  shortest turn is ambiguous.
+- Elbow direction comes from the person's own elbow, kept at its true size (a barely bent
+  arm gives a tiny, noisy offset). Continuity with the previous frame acts as the prior.
+- Contacts that map very close to a chibi's shoulder (under ~25% of arm length) have no
+  stable arm solution, so they fade out there.
+- Decide *whether* a hand touches the face in 2D, where the tracker is accurate; use 3D
+  only as a loose sanity check.
+
+Also fixed: the fingers were aimed from the take's raw hand orientation while the hand
+bone had been adjusted (wrist limit, contact). Every adjustment showed up as fake finger
+motion. Fingers now follow the final hand.
+
+### 14. Version 4: SAM 3D Body as the body model
+Meta's SAM 3D Body (2026) recovers a complete 3D body (the Momentum Human Rig: body,
+feet and hands) from each frame, and is trained to infer parts that are hidden or cut
+off by the frame. MediaPipe and RTMW mostly *see* joints; SAM 3D Body *infers a whole
+body*. It is now the main body estimate. MediaPipe still drives the face, blinks and
+gaze; RTMW still sharpens hands and 2D.
+
+How it's wired:
+- **Its own environment.** `.venv-sam3d` (Python 3.11) with Meta's official code in
+  `third_party/sam-3d-body`. [mocap/sam3d_runner.py](mocap/sam3d_runner.py) runs as a
+  separate process and writes `takes/<clip>.sam3d.npz`. The solver picks it up
+  automatically when the file exists.
+- **Apple Silicon without editing Meta's code.** The repo hard-codes NVIDIA's `cuda`; the
+  runner redirects those calls to Apple's GPU (MPS) at import time. Meta's body rig
+  computes in 64-bit floats, which Apple's GPU can't, so just that small step runs on
+  the CPU and hands its results back.
+- **Body-only mode by default:** 2.0 s/frame vs 6.6 s with the extra hand pass
+  (`--full`), since fingers already come from MediaPipe/RTMW. A 16 s clip takes about
+  18 minutes.
+- **Camera-space output.** Its keypoints use the same axes as MediaPipe's 3D, and
+  adding its camera translation reprojects exactly onto its 2D (verified to the pixel).
+  So it also supplies hip depth for world motion.
+- **In the solver:** it replaces MediaPipe's 3D guess. The flip Viterbi, bone-length
+  check and depth-sign check stay as safety nets. 2D limb lifting is skipped (its limbs
+  already match the image within a few px). Hidden limbs use its inferred pose instead
+  of "hang under gravity". Its hands are a third source after MediaPipe and RTMW.
+
+Frames over 20°/frame, v3 → v4 (SAM 3D Body):
+
+| clip | v3 | v4 |
+|---|---|---|
+| dance | 474 | 184 |
+| excited | 294 | 84 |
+| winner | 235 | 131 |
+| expressions | 61 | 44 |
+| phone | 34 | 17 |
+
+Also on winner: hand frames tracked went from 111/148 (left/right) to 175/191, and
+face-mesh vs body head-turn agreement went from r = 0.90 to 0.99.
+
+Visible differences:
+- dance poses follow the video frame by frame (arm heights, leans, stance), and the head
+  no longer tips back
+- excited's crouch bends the knees with the hand at the face
+- phone keeps a seated forward lean (camera-tilt removal now skips seated people)
+
+Also added for this rig: when the person's wrists are clearly above their own head, the
+avatar's paws go to the top of its head with elbows out, instead of crossing its face.
+
+Running it on a new clip:
+```bash
+.venv/bin/python -m mocap track my.mp4            # MediaPipe + RTMW
+.venv-sam3d/bin/python mocap/sam3d_runner.py my.mp4 takes/my.track.npz takes/my.sam3d.npz
+.venv/bin/python -m mocap run my.mp4 --profile profiles/skip4d_chibi.json --preview
+```
+Weights are gated (SAM License): request access at
+huggingface.co/facebook/sam-3d-body-dinov3, then `hf auth login`.
+
+### 15. Version 5: fine-tuning against the video
+| reported | cause found | fix |
+|---|---|---|
+| expressions: arms flip out before the hands appear | face "contacts" fired while both hands were below the frame (a tracker's false hand near the face), and the IK yanked the arm up | a hand can only touch the face if its wrist is actually visible |
+| blinks too frequent and sporadic (excited), eyes too often small (winner) | the tracker's "eye closed" value rises with squinting, laughing and bright sun: excited read 63% closed with eyes open, giving 100 blinks/min and half-shut eyes 37% of the time | **event-based blinks**: a blink is a quick close-and-open standing out from the eye's resting level, redrawn as one clean lid motion; ≥ 0.8 s apart; rate capped at 30/min; the slow part drives the squint shapes instead of the lids; long squinting gaps get natural fill-in blinks. Now 11–29 blinks/min, half-closed ≤ 6% |
+| dance: full body twists at the end | SAM 3D Body's hip direction was smooth, but the left/right flip fixer "corrected" frames 458–470 into a wrong reading | the flip fixer strongly trusts SAM 3D Body; MediaPipe's 2D sides are aligned with SAM 3D Body's own 2D |
+| dance: one arm twists | upper arms rolled up to 156° about their own axis (real limit ~90°), from elbow-plane alignment with arms overhead | soft roll limits: upper arms ±80°, thighs ±50° (`limits` in the profile) |
+| dance: arms snap too soon | the arms-overhead rule fired on arms raised out to the side (171 frames, only 19 truly overhead), and its time-smoothing ramped in before the motion | only when the hand is over the head; shorter smoothing windows for contact and overhead weights |
+| excited: movement should be more exaggerated | short chibi legs scale bounces to ~54%, and nothing amplified the dance | `exaggerate` in the profile: `motion` amplifies each bone's deviation from its own slow average (0.35 = 35% bigger swings, poses don't drift); `vertical` boosts bounces/crouches/jumps (1.8). Excited's crouch now drops 16 cm on the avatar |
+
+Turn `exaggerate.motion` to 0 for literal motion, or up to ~0.6 for a bouncier,
+cartoonier performance.
+
+### 16. Overnight tuning: a judge, a search, and Gemma as a second opinion
+The solver's smoothing and blending knobs ([mocap/params.py](mocap/params.py)) can be tuned
+unattended:
+
+```bash
+.venv/bin/python -m mocap.tune --hours 8          # resumable; re-run the same command after a crash
+```
+
+Each candidate solves all cached clips (no neural nets run), is retargeted in Blender, and
+is scored by [mocap/judge.py](mocap/judge.py) in about 7 s for five clips. In the morning,
+`reviews/tuning/<date>/report.md` lists the recommendation, what changed, per-clip numbers,
+and `videos/<clip>_compare.mp4` (current solver | candidate). Nothing changes until you
+adopt it:
+
+```bash
+MOCAP_PARAMS=reviews/tuning/<date>/best.json .venv/bin/python -m mocap run clip.mp4 --preview
+```
+
+- **The goal is appeal**, measured on the avatar as Blender evaluates it: pops (sudden
+  changes in a bone's speed), jitter, feet sliding while planted, feet through the floor,
+  hands sinking into the head. Validated by planting 9 glitches in a take: cost rose 15x
+  and the worst-frame list found 8 of the 9.
+- **Fidelity is a guardrail, not the goal.** Without one, the search learns that a mushy,
+  over-smoothed avatar has no glitches. Each candidate may lose only a little against the
+  current solver (limb directions vs. the raw 2D tracking, the share of tracked motion
+  kept, face and finger curl vs. raw tracking) before a steep penalty. The motion-kept
+  check was added after a test run pushed body smoothing to the edge of its range while
+  the direction check didn't notice.
+- **Only knobs the judge can see on both sides are searched** (`params.TUNABLE`). Face,
+  gaze and head smoothing have no appeal metric or no fidelity check, so tuning them would
+  just produce random values.
+- **Gemma (local `gemma4:e4b`) is a second opinion, never the score.** Tested alone it
+  couldn't tell real person/avatar pose pairs from shuffled ones (description-based
+  separation +0.015; asked directly it rated a plainly wrong pairing 5/5). On 9-frame
+  filmstrips with thinking on, it caught 5 of 9 planted glitches (all 3 facing flips) with
+  3 false alarms in 9. So it only looks at the top candidates' worst moments next to the
+  baseline at the same frames, and can only demote a candidate it flags clearly more
+  often. Its notes are in the report.
+- A candidate is recommended only if it beats the current solver by 2%+, improves at least
+  all clips but one, and isn't demoted by Gemma.
+- **Caveat:** five clips is a small set to tune on. Add more clips before trusting large
+  changes: `python -m mocap take clip.mp4` (not `track`, which skips SAM 3D Body, so the
+  tuner would optimise a different body path from the one real runs use). Every
+  `takes/*.track.npz` is picked up automatically. The set now includes 10 clips from the
+  [AIST Dance Video Database](https://aistdancedb.ongaaccel.jp/) (front camera, research
+  use only; see `stock_videos/AIST_SOURCE.txt`), for 15 in all; a trial takes ~25 s.
+- **SAM 3D Body and working size:** `mocap take --max-side N` now passes N on to the SAM 3D
+  runner too. Before, a clip tracked at 1920 px got SAM boxes drawn at 1280 px scale, so SAM
+  looked beside the dancer and the solver saw jumps everywhere (fixed; the runner and the
+  solver both rescale if the sizes still differ).
+
+### 17. Fixing what human marks found
+On 2026-12-01 the user reviewed all 15 tuner comparison videos and marked 10 moments. Every
+mark was on *both* sides (current solver and candidate), i.e. structural flaws that no
+smoothing knob could reach. Each was traced to its stage and fixed, checked on all 15 clips:
+
+| mark | cause | fix | worst arm step at mark (deg/frame) |
+|---|---|---|---|
+| aist_PO 151 "body twist" | a face detected on the *back* of a dancer walking away; its eye sides outvoted SAM 3D Body in `fix_pose_flips`, turning the body for 9 frames | ignore face eye sides when SAM says the nose is behind the ears (facing: 12 cm in front; away: 8-13 cm behind) | 80 to 8 |
+| aist_JB 107, dance 155 "elbow twist / arms suddenly bend" | a straight arm swept past the ear *in the image* and read as a hand-to-face touch; the avatar's contact IK folded the elbow to 120 degrees | `solve_contacts`: no touch unless the elbow is bent past ~60 degrees (phone calls ~130) | 101 to 24, 61 to 18 |
+| aist_JB 24/189, dance 196 "arm jolts" | head avoidance ramps over 5 cm, so a fast arm snapped around the chibi head in 1-2 frames | avoidance is now planned over the clip like contacts: recorded in pass 1, widened 0.15 s and smoothed (1.5 Hz) for pass 2 | 40/27/20 to 30/24/18 (softer, not gone) |
+| expressions 20/53 "should not levitate" | see below | see below | floating 0.095 to 0 |
+
+Pops: aist_PO 1.57 to 0.03, dance 0.75 to 0.06, aist_JB 2.48 to 0.49, excited 1.32 to 0.89,
+aist_WA 5.85 to 5.09. Fidelity unchanged or better everywhere; jump heights identical.
+Real contacts kept (phone call 358 frames, excited 226/154).
+
+#### Floating without jumping
+Marks on `expressions.mp4` ("should not levitate") showed a flaw the judge couldn't see. With
+the legs out of frame, the camera-seen hip bob of someone talking (at most 2.2 cm) was
+turned into the avatar's feet leaving the floor, made bigger by the profile's 1.8x vertical
+exaggeration. Dips were already absorbed by bending the knees; rises had no such limit.
+
+- **Solver** (`gate_small_rises` in `mocap/solve.py`): each rise of the camera-seen hips is
+  judged as one event by its peak. With the legs unseen (SAM-inferred legs count as unseen),
+  events peaking below 2.5 cm are dropped and events above 5 cm are kept *exactly*, so jumps
+  keep their shape and height. Clips with visible legs are unchanged.
+- **Checked on all 15 clips**: `expressions` floating 0.095 to 0 (hip bob 1.2 to 0.4 cm);
+  jump heights unchanged: winner 25.5 cm, excited 10.3 to 10.5, dance 11.0, krump 20.3.
+- **Judge**: new `levitate` cost (both feet off the floor while the legs are unseen and the
+  take shows no jump; airborne or clear rises, plus 6 frames of take-off and landing, are
+  excused). New guardrail `jump_height` (the hips' biggest rises) may lose at most 10%
+  against the current solver, so the search can't cure floating by flattening jumps.
+
+### 18. Your eye as ground truth: glitch marks
+The judge and Gemma are proxies for what looks wrong to you. To measure how good the proxies
+are, mark the moments that look wrong in the tuner's videos:
+
+```bash
+.venv/bin/python -m mocap.label          # then open http://localhost:8765
+```
+
+Pick a video (compare videos are current solver | candidate). Click the side that looks
+wrong (or <kbd>A</kbd> left, <kbd>D</kbd> right, <kbd>S</kbd> both; <kbd>M</kbd> on single
+videos), step with the arrow keys, and optionally note the body part. Press **Done** once
+you've watched the whole video: only Done videos count, because that's what makes the
+unmarked frames trustworthy as clean. Marks are saved to `reviews/labels/labels.json`.
+
+```bash
+.venv/bin/python -m mocap.label --report  # writes reviews/labels/report.md
+```
+
+The report re-runs the judge on each reviewed solve and shows where your marked moments
+rank among its worst frames and how many its worst windows would have caught. It asks
+Gemma about each mark plus as many clean frames, for a hit rate and a false-alarm rate on
+your own judgement rather than on planted glitches. Gemma's answers are cached, so
+re-running after adding marks only asks about the new frames. With enough marks this is
+what to tune the judge's weights and thresholds against, and the source of examples to
+show Gemma.
+
+## Files
+
+| path | what |
+|---|---|
+| `mocap/track.py` | stage 1: MediaPipe on GPU, crops, hand fallback, camera-motion flow |
+| `mocap/solve.py` | stage 2: confidence, priors, smoothing, head/hands/face, root motion, contacts |
+| `mocap/audio.py` | visemes from mouth shapes plus formant analysis and AV-sync fusion |
+| `mocap/filters.py` | zero-phase filters, gap filling, quaternion utilities |
+| `blender/vrc_mocap.py` | stage 3: add-on and CLI: auto-profile, retarget, IK, keyframes, previews |
+| `tools_take_report.py` | numeric health check of takes (largest jumps per channel) |
+| `mocap/params.py` | tunable solver knobs, their defaults and search ranges |
+| `mocap/judge.py` | appeal metrics + fidelity guardrail used by the tuner |
+| `mocap/tune.py` | overnight parameter search and morning report |
+| `mocap/glitch_check.py` | Gemma filmstrip glitch check (second opinion only) |
+| `mocap/label.py`, `mocap/label_ui.html` | glitch-marking page and the marks-vs-judge/Gemma report |
+| `mocap/gemma_review.py` | earlier Gemma pose-comparison reviewer (kept for reference; its control check shows it isn't reliable) |
+| `profiles/skip4d_chibi.json` | tuned profile for this avatar (`auto_skip4d.json` is the raw auto-detect) |
+| `takes/` | cached tracking and takes |
+| `out/` | animated .blend copies |
+| `renders/` | review videos |
+
+## Known limits
+- **One person per video** (the most prominent one).
+- **Camera tilt:** a tilted camera reads as a leaning person.
+- **Depth is the weakest axis** of world motion. Use `--focal` if you know the lens
+  (fraction of the long image side: ~0.8 for a phone's main camera).
+- **No physics:** tail, ear and hair dynamics (VRChat PhysBones) aren't simulated. Add
+  Blender's Spring Bones / Wiggle 2 on top if you want follow-through.
+- **Audio lip sync is untested on real speech**, since the stock clips' audio tracks are
+  silent. Visual lip sync is what drove these results.
