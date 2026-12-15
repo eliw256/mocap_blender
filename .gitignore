@@ -31,3 +31,6 @@ scene_renders/
 # Caches and OS junk
 reviews/labels/gemma_cache.json
 .DS_Store
+
+# Stream-replay harness scratch (retargeted takes/motion per run)
+reviews/stream/*/work/

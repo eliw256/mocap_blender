@@ -504,6 +504,43 @@ re-running after adding marks only asks about the new frames. With enough marks 
 what to tune the judge's weights and thresholds against, and the source of examples to
 show Gemma.
 
+### 19. Toward live: the stream-replay harness
+Live at 10 fps gives 100 ms per frame and only the past, while most of the offline
+quality comes from seeing the whole clip (sections 5, 6, 8). Before changing the solver,
+this measures what being live costs:
+
+```bash
+.venv/bin/python -m mocap.stream                        # all cached clips at 10 fps
+.venv/bin/python -m mocap.stream dance --fps 10 15 30 --lag 0.3 --name lag03
+.venv/bin/python -m mocap.stream --sam3d oracle         # as if SAM 3D Body kept up
+```
+
+Each cached track is resampled to the stream rate and pushed into a live solver one
+frame at a time, timing every push. The frames the solver commits to make a take, scored
+at the stream rate against **the offline take** (full rate, whole clip, SAM 3D Body):
+plain errors (bone directions, root travel, head, face, fingers) and the overnight judge
+on the avatar (1.00 = as good as offline). The offline solver run on the resampled clip
+is scored too, so the report separates the cost of the frame rate from the cost of being
+causal. Results go to `reviews/stream/<name>/report.md`. Tracking cost isn't included
+(tracks are cached), and live visemes are visual only.
+
+The reference live solver (`--solver window`) re-runs the offline solver on the last 3 s
+at every frame and commits to the frame 0.5 s behind live. First run, 30 clips at 10 fps
+on the RTX 2070 SUPER box:
+
+| | judge vs. offline take | body error | head error | compute p95 |
+|---|---|---|---|---|
+| live, no SAM 3D Body (what can run today) | 15.1 (median 9.7) | 35° | 31° | 54 ms |
+| offline at 10 fps, no SAM 3D Body | 14.2 (median 9.3) | 35° | 25° | |
+| live, SAM 3D Body every frame (oracle) | 2.21 (median 2.0) | 4.5° | 20° | 56 ms |
+| offline at 10 fps, SAM 3D Body | 1.89 (median 1.4) | 3.8° | 12° | |
+
+What it says: losing SAM 3D Body is most of the gap, far more than losing the future;
+with SAM the window solver is close to offline except for the head; the solve fits the
+budget (real time on every clip), but 0.5 s lag + compute is 554 ms, just over the 0.5 s
+target. To add a solver, subclass `LiveSolver` in `mocap/stream.py` and register it in
+`SOLVERS`.
+
 ## Files
 
 | path | what |
@@ -517,6 +554,7 @@ show Gemma.
 | `mocap/params.py` | tunable solver knobs, their defaults and search ranges |
 | `mocap/judge.py` | appeal metrics + fidelity guardrail used by the tuner |
 | `mocap/tune.py` | overnight parameter search and morning report |
+| `mocap/stream.py` | stream-replay harness: live (causal) solvers scored against the offline take |
 | `mocap/glitch_check.py` | Gemma filmstrip glitch check (second opinion only) |
 | `mocap/label.py`, `mocap/label_ui.html` | glitch-marking page and the marks-vs-judge/Gemma report |
 | `mocap/gemma_review.py` | earlier Gemma pose-comparison reviewer (kept for reference; its control check shows it isn't reliable) |

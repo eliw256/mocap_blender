@@ -1,0 +1,434 @@
+"""Stream-replay harness: score a live (causal) solver against the offline pipeline.
+
+  python -m mocap.stream                                  all cached clips, 10 fps, defaults
+  python -m mocap.stream dance winner --fps 10 15 30      some clips, several stream rates
+  python -m mocap.stream --solver window --window 3 --lag 0.5 --name lag05
+  python -m mocap.stream --sam3d oracle                   pretend SAM 3D Body keeps up (upper bound)
+  python -m mocap.stream --no-blender                     skip the avatar/judge appeal step (fast)
+
+Live at 10 fps means 100 ms per frame and only the past. Each cached clip
+(takes/<clip>.track.npz, so no neural nets run) is resampled to the stream rate and pushed
+into a live solver one frame at a time; every push is timed. The solver emits frames when
+it is ready to commit to them (a fixed-lag solver emits frame t - L when frame t arrives).
+The emitted frames make a take that is scored three ways, all at the stream rate:
+
+  ref      the offline take (full frame rate, whole clip, SAM 3D Body), resampled.
+           This is today's quality bar: what "same quality as offline" means.
+  offline  the offline solver run on the resampled clip (whole clip, same SAM setting as
+           live). live vs. offline isolates the cost of being causal; offline vs. ref the
+           cost of the frame rate and of losing SAM 3D Body.
+  live     the solver under test.
+
+Scores per clip (README of the numbers is in the report):
+  vs. ref     body_deg (3D bone-direction error), root_cm, head_deg, face, hand_curl
+  judge       appeal + fidelity cost relative to ref via mocap/judge.py on the avatar as
+              Blender evaluates it (1.00 = as good as offline; lower is better)
+  latency     compute ms per push (p50/p95/max), the solver's lag, and their sum: how far
+              behind the performer the avatar is. Real time when p95 compute < 1000/fps ms.
+
+Not included: tracking cost (MediaPipe, RTMW, SAM 3D Body: see the "Profile the live
+path" card), and audio visemes (live has no clip file; visual visemes only).
+
+Adding a solver: subclass LiveSolver, register it in SOLVERS. Results go to
+reviews/stream/<name>/ (report.md, results.json).
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+from . import judge, params
+from .solve import SEGMENTS, solve_arrays
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TAKES = os.path.join(ROOT, "takes")
+BLEND = os.path.join(ROOT, "skip4D_Chibi_Base_MAMMAL_V1.2.1.blend")
+PROFILE = os.path.join(ROOT, "profiles", "skip4d_chibi.json")
+ADDON = os.path.join(ROOT, "blender", "vrc_mocap.py")
+
+# Per-clip (not per-frame) fields of each file kind; everything else is per frame.
+STATIC = {"fps", "n", "size", "src_size", "video", "arkit", "face_names", "viseme_names",
+          "contact_names", "camera_pitch_deg", "human_leg_len", "solver_params"}
+
+
+def log(msg):
+    print(f"{dt.datetime.now():%H:%M:%S} {msg}", flush=True)
+
+
+def _quiet(*_a, **_k):
+    pass
+
+
+# ------------------------------------------------------------------ resampling
+def per_frame_keys(d, n):
+    return [k for k, v in d.items()
+            if k not in STATIC and isinstance(v, np.ndarray) and v.ndim >= 1 and len(v) == n]
+
+
+def resample_index(n_src, fps_src, fps_out):
+    """Source frame for each output frame: the latest source frame at or before the
+    output time (a camera delivering fps_out frames would show that one)."""
+    n_out = int(np.floor((n_src - 1) / fps_src * fps_out + 1e-9)) + 1
+    return np.minimum(np.floor(np.arange(n_out) / fps_out * fps_src + 1e-6).astype(int), n_src - 1)
+
+
+def take_slice(d, idx, n=None, fps=None):
+    """Pick frames idx from a track/sam/take dict; static fields are kept."""
+    n = n if n is not None else len(next(v for k, v in d.items() if k in ("pose_px", "joints", "valid")))
+    pf = set(per_frame_keys(d, n))
+    out = {k: (v[idx] if k in pf else v) for k, v in d.items()}
+    if fps is not None and "fps" in d:
+        out["fps"] = np.float64(fps)
+    if "n" in d:
+        out["n"] = np.int64(len(idx))
+    return out
+
+
+# ------------------------------------------------------------------ live solvers
+class LiveSolver:
+    """One stream at a time. reset() gets the clip's static fields (fps, size, ...);
+    push() gets one frame of tracking (and SAM 3D Body, or None) and returns the output
+    frames it commits to now as [(frame_index, {take field: value})]; flush() is the end of
+    the stream. lag_s is the delay the solver adds on purpose (reported in latency)."""
+    name = "base"
+    lag_s = 0.0
+
+    def reset(self, static: dict, fps: float):
+        raise NotImplementedError
+
+    def push(self, frame: dict, sam: dict | None) -> list:
+        raise NotImplementedError
+
+    def flush(self) -> list:
+        return []
+
+    def take_static(self) -> dict:
+        """Per-clip take fields (camera pitch, leg length, names...) as last known."""
+        return {}
+
+    def describe(self) -> str:
+        return self.name
+
+
+class WindowResolve(LiveSolver):
+    """Reference live solver: re-run the offline solver on the last `window` seconds at
+    every frame and commit to the frame `lag` seconds behind live. No state is carried
+    between windows except root travel, which the offline solver measures from the first
+    frame of its input: here each emitted frame's travel is the previous emitted frame's
+    plus the window's own step, so the avatar doesn't jump back every frame."""
+    name = "window"
+
+    def __init__(self, window=3.0, lag=0.5, min_s=1.0):
+        self.window, self.lag_s, self.min_s = window, lag, min_s
+
+    def describe(self):
+        return f"window re-solve (window {self.window:g} s, lag {self.lag_s:g} s)"
+
+    def reset(self, static, fps):
+        self.static, self.fps = dict(static), fps
+        self.W = max(2, int(round(self.window * fps)))
+        self.L = int(round(self.lag_s * fps))
+        self.min_n = max(self.L + 1, int(round(self.min_s * fps)), 8)
+        self.frames, self.sams = [], []
+        self.next_emit = None          # next frame index to commit to
+        self.last_root = None
+        self.last = None               # (start index, solved window) of the latest solve
+        self._static_out = {}
+
+    def _solve(self):
+        t = len(self.frames)
+        s = max(0, t - self.W)
+        trk = {k: np.stack([f[k] for f in self.frames[s:]]) for k in self.frames[0]}
+        trk.update(self.static)
+        trk["fps"] = np.float64(self.fps)
+        sam = None
+        if self.sams[0] is not None:
+            sam = {k: np.stack([f[k] for f in self.sams[s:]]) for k in self.sams[0]}
+            sam["size"] = self.static["_sam_size"]
+        trk.pop("_sam_size", None)
+        out = solve_arrays(trk, sam, log=_quiet, audio=False)
+        out.pop("_vis_info", None)
+        self._static_out = {k: v for k, v in out.items() if k in STATIC}
+        self.last = (s, out)
+
+    def _emit(self, upto):
+        s, out = self.last
+        n = int(out["n"])
+        pf = per_frame_keys(out, n)
+        res = []
+        while self.next_emit is not None and self.next_emit <= upto:
+            f = self.next_emit
+            i = f - s
+            fr = {k: out[k][i] for k in pf}
+            if self.last_root is not None and i > 0:
+                fr["root"] = self.last_root + (out["root"][i] - out["root"][i - 1])
+            self.last_root = fr["root"].copy()
+            res.append((f, fr))
+            self.next_emit += 1
+        return res
+
+    def push(self, frame, sam):
+        self.frames.append(frame)
+        self.sams.append(sam)
+        t = len(self.frames) - 1
+        if len(self.frames) < self.min_n:
+            return []
+        self._solve()
+        if self.next_emit is None:
+            self.next_emit = t - self.L        # warm-up: earlier frames are never shown
+        return self._emit(t - self.L)
+
+    def flush(self):
+        return self._emit(len(self.frames) - 1) if self.last else []
+
+    def take_static(self):
+        return self._static_out
+
+
+SOLVERS = {"window": WindowResolve}
+
+
+# ------------------------------------------------------------------ replay one clip
+def load_clip(clip):
+    trk = dict(np.load(os.path.join(TAKES, f"{clip}.track.npz"), allow_pickle=False))
+    sp = os.path.join(TAKES, f"{clip}.sam3d.npz")
+    sam = dict(np.load(sp)) if os.path.exists(sp) else None
+    return trk, sam
+
+
+def offline_ref(clip, trk, sam):
+    """The offline take at full frame rate: takes/<clip>.take.npz if it was solved with
+    the current default parameters, else solved now (with defaults)."""
+    p = os.path.join(TAKES, f"{clip}.take.npz")
+    want = json.dumps(params.DEFAULTS, sort_keys=True)
+    if os.path.exists(p):
+        t = dict(np.load(p, allow_pickle=False))
+        if str(t.get("solver_params", want)) == want and len(t["joints"]) == len(trk["pose_px"]):
+            return t
+    params.load({})
+    out = solve_arrays(trk, sam, log=_quiet)
+    out.pop("_vis_info", None)
+    return out
+
+
+def replay(solver: LiveSolver, trk, sam, fps):
+    """Push every frame; returns (take dict, per-push seconds, first emitted index)."""
+    n = len(trk["pose_px"])
+    pf = per_frame_keys(trk, n)
+    static = {k: v for k, v in trk.items() if k not in pf}
+    static["video"] = ""
+    if sam is not None:
+        static["_sam_size"] = sam["size"]
+        spf = per_frame_keys(sam, n)
+    solver.reset(static, fps)
+    got, times = {}, []
+    for t in range(n):
+        fr = {k: trk[k][t] for k in pf}
+        sf = {k: sam[k][t] for k in spf} if sam is not None else None
+        t0 = time.perf_counter()
+        for f, o in solver.push(fr, sf):
+            got[f] = o
+        times.append(time.perf_counter() - t0)
+    for f, o in solver.flush():
+        got[f] = o
+    if not got:
+        raise RuntimeError("solver emitted nothing")
+    first = min(got)
+    missing = [f for f in range(first, n) if f not in got]
+    if missing:
+        raise RuntimeError(f"solver skipped frames {missing[:5]}...")
+    keys = list(got[first])
+    take = {k: np.stack([got[f][k] for f in range(first, n)]) for k in keys}
+    take.update(solver.take_static())
+    take.update(fps=np.float64(fps), n=np.int64(n - first), video="")
+    return take, np.array(times), first
+
+
+# ------------------------------------------------------------------ scoring
+def _unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+
+
+def _curl(h):
+    palm = np.linalg.norm(h[..., 9, :] - h[..., 0, :], axis=-1, keepdims=True)
+    return np.linalg.norm(h[..., [4, 8, 12, 16, 20], :] - h[..., :1, :], axis=-1) / np.maximum(palm, 1e-6)
+
+
+def vs_ref(a, r):
+    """How far take a is from take r (same frames), in plain units."""
+    ja, jr = a["joints"].astype(np.float64), r["joints"].astype(np.float64)
+    da = _unit(np.stack([ja[:, c] - ja[:, p] for p, c, _ in SEGMENTS], 1))
+    dr = _unit(np.stack([jr[:, c] - jr[:, p] for p, c, _ in SEGMENTS], 1))
+    body = np.degrees(np.arccos(np.clip((da * dr).sum(-1), -1, 1)))
+    qa, qr = a["head_quat"].astype(np.float64), r["head_quat"].astype(np.float64)
+    head = np.degrees(2 * np.arccos(np.clip(np.abs((qa * qr).sum(-1)), 0, 1)))
+    ra, rr = a["root"].astype(np.float64), r["root"].astype(np.float64)
+    root = np.linalg.norm((ra - ra[0]) - (rr - rr[0]), axis=-1) * 100
+    hand = np.abs(_curl(a["hand_shape"].astype(np.float64)) - _curl(r["hand_shape"].astype(np.float64)))
+    return {"body_deg": float(np.nanmean(body)), "body_deg_p95": float(np.nanpercentile(body, 95)),
+            "root_cm": float(np.nanmean(root)), "head_deg": float(np.nanmean(head)),
+            "face": float(np.nanmean(np.abs(a["face"] - r["face"]))),
+            "hand_curl": float(np.nanmean(hand))}
+
+
+def blender_motion(take, work, tag):
+    from .devices import blender_exe
+    tp, mp = os.path.join(work, f"{tag}.take.npz"), os.path.join(work, f"{tag}.motion.npz")
+    np.savez_compressed(tp, **{k: v for k, v in take.items() if not k.startswith("_")})
+    p = subprocess.run([blender_exe(), "-b", BLEND, "--python", ADDON, "--", "apply", "--take", tp,
+                        "--profile", PROFILE, "--export", mp], capture_output=True, text=True, cwd=ROOT)
+    if p.returncode != 0 or not os.path.exists(mp):
+        raise RuntimeError(f"Blender failed on {tag}:\n{(p.stdout + p.stderr)[-1500:]}")
+    return dict(np.load(mp))
+
+
+def judge_costs(takes, trk, work, clip, workers):
+    """Judge every take on the avatar; cost relative to takes['ref'] (1.0 = offline)."""
+    with cf.ThreadPoolExecutor(workers) as ex:
+        mo = dict(zip(takes, ex.map(lambda kv: blender_motion(kv[1], work, f"{clip}_{kv[0]}"), takes.items())))
+    mets = {k: judge.clip_metrics(t, trk, mo[k])[0] for k, t in takes.items()}
+    out = {}
+    for k, m in mets.items():
+        cost, terms = judge.relative_cost(m, mets["ref"])
+        out[k] = {"cost": cost, "terms": terms, "metrics": m}
+    return out
+
+
+def run_clip(clip, fps, solver, sam_mode, blender, work, workers):
+    trk_full, sam_full = load_clip(clip)
+    fps_src = float(trk_full["fps"])
+    ref_full = offline_ref(clip, trk_full, sam_full)
+    idx = resample_index(len(trk_full["pose_px"]), fps_src, fps)
+    trk = take_slice(trk_full, idx, fps=fps)
+    sam = take_slice(sam_full, idx, n=len(trk_full["pose_px"])) if (sam_full is not None and sam_mode == "oracle") else None
+    ref = take_slice(ref_full, idx, n=len(trk_full["pose_px"]), fps=fps)
+
+    params.load({})
+    off = solve_arrays(trk, sam, log=_quiet)
+    off.pop("_vis_info", None)
+    live, times, first = replay(solver, trk, sam, fps)
+
+    # score the frames the live solver actually showed
+    n = len(idx)
+    keep = np.arange(first, n)
+    crop = lambda d: take_slice(d, keep, n=n)
+    ref_c, off_c, trk_c = crop(ref), crop(off), take_slice(trk, keep, n=n)
+    for d in (ref_c, off_c):
+        d["video"] = ""
+    res = {"clip": clip, "fps": fps, "src_fps": fps_src, "frames": int(n), "warmup_s": first / fps,
+           "lag_s": solver.lag_s,
+           "compute_ms": {"p50": float(np.percentile(times, 50) * 1e3),
+                          "p95": float(np.percentile(times, 95) * 1e3),
+                          "max": float(times.max() * 1e3)},
+           "vs_ref": {"offline": vs_ref(off_c, ref_c), "live": vs_ref(live, ref_c)},
+           "fidelity": {k: judge.fidelity_metrics(t, trk_c) for k, t in
+                        (("ref", ref_c), ("offline", off_c), ("live", live))}}
+    res["delay_ms_p95"] = res["lag_s"] * 1e3 + res["compute_ms"]["p95"]
+    res["realtime"] = res["compute_ms"]["p95"] < 1000.0 / fps
+    if blender:
+        res["judge"] = judge_costs({"ref": ref_c, "offline": off_c, "live": live}, trk_c,
+                                   work, f"{clip}_{fps:g}", workers)
+    return res
+
+
+# ------------------------------------------------------------------ report
+def fmt_report(results, cfg):
+    L = [f"# Stream replay: {cfg['name']}", "",
+         f"{cfg['when']} · solver: **{cfg['solver']}** · SAM 3D Body: {cfg['sam3d']} · "
+         f"{len({r['clip'] for r in results})} clips", ""]
+    for fps in sorted({r["fps"] for r in results}):
+        rs = [r for r in results if r["fps"] == fps]
+        m = lambda f: float(np.mean([f(r) for r in rs]))
+        L += [f"## {fps:g} fps (budget {1000 / fps:.0f} ms/frame)", ""]
+        L.append("| | offline @ fps | live |")
+        L.append("|---|---|---|")
+        if all("judge" in r for r in rs):
+            L.append(f"| **judge cost vs. offline take** (1.00 = same; lower better) | "
+                     f"{m(lambda r: r['judge']['offline']['cost']):.2f} | "
+                     f"**{m(lambda r: r['judge']['live']['cost']):.2f}** |")
+        for k, lab in (("body_deg", "body bone error vs. offline take (deg)"), ("root_cm", "root travel error (cm)"),
+                       ("head_deg", "head error (deg)"), ("face", "face blendshape error"),
+                       ("hand_curl", "finger curl error")):
+            L.append(f"| {lab} | {m(lambda r: r['vs_ref']['offline'][k]):.3g} | {m(lambda r: r['vs_ref']['live'][k]):.3g} |")
+        L.append(f"| fidelity to 2D tracking, fid_body (deg; offline take: "
+                 f"{m(lambda r: r['fidelity']['ref']['fid_body']):.3g}) | "
+                 f"{m(lambda r: r['fidelity']['offline']['fid_body']):.3g} | {m(lambda r: r['fidelity']['live']['fid_body']):.3g} |")
+        if all("judge" in r for r in rs):
+            for k in ("offline", "live"):
+                terms = {t: m(lambda r: r["judge"][k]["terms"].get(t, 0.0)) for t in rs[0]["judge"][k]["terms"]}
+                top = sorted(terms.items(), key=lambda kv: -kv[1])[:4]
+                L.append(f"| judge cost drivers, {k} | " + ", ".join(f"{t} {v:.2f}" for t, v in top) + " | |")
+        p95 = [r["compute_ms"]["p95"] for r in rs]
+        L += ["", f"**Latency:** compute p50 {m(lambda r: r['compute_ms']['p50']):.0f} ms, "
+                  f"p95 {np.mean(p95):.0f} ms (worst clip {max(p95):.0f} ms, max push "
+                  f"{max(r['compute_ms']['max'] for r in rs):.0f} ms) + lag {rs[0]['lag_s'] * 1e3:.0f} ms "
+                  f"= **{m(lambda r: r['delay_ms_p95']):.0f} ms behind live** (p95). "
+                  f"Real time on {sum(r['realtime'] for r in rs)}/{len(rs)} clips. "
+                  f"Warm-up {rs[0]['warmup_s']:.1f} s.", ""]
+        L += ["| clip | judge live | judge offline@fps | body deg | root cm | p95 ms |", "|---|---|---|---|---|---|"]
+        for r in sorted(rs, key=lambda r: -r.get("judge", {}).get("live", {}).get("cost", 0)):
+            j = r.get("judge")
+            L.append(f"| {r['clip']} | {j['live']['cost']:.2f} | {j['offline']['cost']:.2f} | " if j else f"| {r['clip']} | – | – | ")
+            L[-1] += f"{r['vs_ref']['live']['body_deg']:.1f} | {r['vs_ref']['live']['root_cm']:.1f} | {r['compute_ms']['p95']:.0f} |"
+        L.append("")
+    L += ["Tracking cost (MediaPipe/RTMW/SAM 3D Body) is not included: tracks are cached. "
+          "Live visemes are visual only (no audio).", ""]
+    return "\n".join(L)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="mocap.stream", description=__doc__.split("\n")[0])
+    ap.add_argument("clips", nargs="*", help="clip names in takes/ (default: all with a .track.npz)")
+    ap.add_argument("--fps", type=float, nargs="+", default=[10.0])
+    ap.add_argument("--solver", default="window", choices=sorted(SOLVERS))
+    ap.add_argument("--window", type=float, default=3.0, help="window solver: seconds of history")
+    ap.add_argument("--lag", type=float, default=0.5, help="window solver: commit this far behind live (s)")
+    ap.add_argument("--sam3d", choices=["none", "oracle"], default="none",
+                    help="none: live has no SAM 3D Body (it can't run at 10 fps); oracle: it does, every frame")
+    ap.add_argument("--no-blender", action="store_true", help="skip the judge (no avatar retarget)")
+    ap.add_argument("--name", help="results folder under reviews/stream/ (default: timestamp)")
+    ap.add_argument("--workers", type=int, default=3, help="parallel Blender jobs")
+    a = ap.parse_args(argv)
+
+    clips = a.clips or sorted(f[:-10] for f in os.listdir(TAKES) if f.endswith(".track.npz"))
+    name = a.name or dt.datetime.now().strftime("%Y%m%d-%H%M")
+    out_dir = os.path.join(ROOT, "reviews", "stream", name)
+    work = os.path.join(out_dir, "work")
+    os.makedirs(work, exist_ok=True)
+    solver = SOLVERS[a.solver](window=a.window, lag=a.lag) if a.solver == "window" else SOLVERS[a.solver]()
+    cfg = {"name": name, "when": f"{dt.datetime.now():%Y-%m-%d %H:%M}", "solver": solver.describe(),
+           "sam3d": a.sam3d, "fps": a.fps, "clips": clips, "argv": sys.argv[1:]}
+    results = []
+    for clip in clips:
+        for fps in a.fps:
+            t0 = time.time()
+            try:
+                r = run_clip(clip, fps, solver, a.sam3d, not a.no_blender, work, a.workers)
+            except Exception as e:                                     # one bad clip shouldn't end the run
+                log(f"[stream] {clip} @ {fps:g} fps FAILED: {e}")
+                continue
+            results.append(r)
+            j = r.get("judge")
+            log(f"[stream] {clip} @ {fps:g} fps: body {r['vs_ref']['live']['body_deg']:.1f} deg "
+                f"(offline {r['vs_ref']['offline']['body_deg']:.1f}), "
+                + (f"judge {j['live']['cost']:.2f} (offline {j['offline']['cost']:.2f}), " if j else "")
+                + f"p95 {r['compute_ms']['p95']:.0f} ms ({time.time() - t0:.0f} s)")
+            json.dump({"config": cfg, "results": results}, open(os.path.join(out_dir, "results.json"), "w"), indent=1)
+    if not results:
+        sys.exit("no clip finished")
+    rep = fmt_report(results, cfg)
+    open(os.path.join(out_dir, "report.md"), "w").write(rep)
+    print("\n" + rep)
+    log(f"[stream] -> {out_dir}")
+
+
+if __name__ == "__main__":
+    main()

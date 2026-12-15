@@ -1290,19 +1290,16 @@ def solve_contacts(trk, body, fps, log=print):
 
 
 # ------------------------------------------------------------------ driver
-def solve_take(track_path: str, out_path: str, focal: float = 0.8, log=print, params=None) -> str:
-    """params: dict or JSON path of solver overrides (see params.py); None uses
-    $MOCAP_PARAMS if set, else the defaults."""
+def solve_arrays(trk: dict, sam: dict | None = None, focal: float = 0.8, log=print, audio: bool = True) -> dict:
+    """The whole solve on in-memory arrays: a track dict (as in .track.npz) and, if any,
+    SAM 3D Body's arrays. Returns the take's arrays (as in .take.npz). Uses the active
+    solver parameters (params.load). audio=False skips reading the clip's sound track
+    (visual-only visemes), as a live stream would have no file to read."""
     from .audio import visemes_for_take
-    used = prm.load(params)
-    changed = {k: v for k, v in used.items() if v != prm.DEFAULTS[k]}
-    if changed:
-        log(f"[solve] parameter overrides: {changed}")
-    trk = dict(np.load(track_path, allow_pickle=False))
+    trk = dict(trk)
     fps = float(trk["fps"])
-    sam_path = track_path.replace(".track.npz", ".sam3d.npz")
-    if os.path.exists(sam_path):
-        trk = apply_sam3d(trk, dict(np.load(sam_path)), log)
+    if sam is not None:
+        trk = apply_sam3d(trk, sam, log)
     trk = fix_pose_flips(trk, log)
     trk = fuse_wholebody(trk, log)
     trk = level_camera(trk, log)
@@ -1312,12 +1309,12 @@ def solve_take(track_path: str, out_path: str, focal: float = 0.8, log=print, pa
     head_q, head_conf = solve_head(trk, body, fps, log)
     face, gaze, face_conf = solve_face(trk, fps, log=log)
     root, airborne, contacts, leg_conf, vert = solve_root(trk, body, conf, fps, focal_scale=focal, log=log)
-    vis, vis_info = visemes_for_take(str(trk["video"]), face, fps, n, log=log)
+    vis, vis_info = visemes_for_take(str(trk["video"]) if audio else "", face, fps, n, log=log)
     contact_w = solve_contacts(trk, body, fps, log)
 
     leg_len = lengths[(L_HIP, L_KNEE)] + lengths[(L_KNEE, L_ANK)]
-    np.savez_compressed(
-        out_path, fps=fps, n=n, joints=body.astype(np.float32), joint_conf=tracked_w.astype(np.float32),
+    return dict(
+        fps=fps, n=n, joints=body.astype(np.float32), joint_conf=tracked_w.astype(np.float32),
         hand_quat=hand_q.astype(np.float32), hand_shape=hand_shape.astype(np.float32),
         hand_conf=hand_conf.astype(np.float32), head_quat=head_q.astype(np.float32),
         head_conf=head_conf.astype(np.float32), face=face.astype(np.float32),
@@ -1329,7 +1326,23 @@ def solve_take(track_path: str, out_path: str, focal: float = 0.8, log=print, pa
         vert=vert.astype(np.float32), camera_pitch_deg=float(trk.get("camera_pitch_deg", 0.0)),
         contact_w=contact_w.astype(np.float32), contact_names=np.array(CONTACT_ANCHORS),
         human_leg_len=leg_len, video=str(trk["video"]),
-        solver_params=json.dumps(used, sort_keys=True))
+        solver_params=json.dumps(prm.active(), sort_keys=True), _vis_info=vis_info)
+
+
+def solve_take(track_path: str, out_path: str, focal: float = 0.8, log=print, params=None) -> str:
+    """params: dict or JSON path of solver overrides (see params.py); None uses
+    $MOCAP_PARAMS if set, else the defaults."""
+    used = prm.load(params)
+    changed = {k: v for k, v in used.items() if v != prm.DEFAULTS[k]}
+    if changed:
+        log(f"[solve] parameter overrides: {changed}")
+    trk = dict(np.load(track_path, allow_pickle=False))
+    sam_path = track_path.replace(".track.npz", ".sam3d.npz")
+    sam = dict(np.load(sam_path)) if os.path.exists(sam_path) else None
+    out = solve_arrays(trk, sam, focal=focal, log=log)
+    vis_info = out.pop("_vis_info")
+    np.savez_compressed(out_path, **out)
+    n, leg_conf, root, airborne, contacts = (out[k] for k in ("n", "leg_conf", "root", "airborne", "contacts"))
     log(f"[solve] take written: {n} frames, leg conf {leg_conf.mean():.2f}, "
         f"root travel {np.ptp(root[:, 0]):.2f} m (x) {np.ptp(root[:, 1]):.2f} m (depth), "
         f"airborne frames {(airborne > 0.03).sum()}, contacts L {(contacts[:, 0] > .5).mean():.0%} "

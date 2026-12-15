@@ -169,7 +169,7 @@ def sliding_corr(a, b, win):
 
 def visemes_for_take(video_path: str, face: np.ndarray, fps: float, n: int, log=print):
     vis, open_ = visual_visemes(face)
-    audio = read_audio(video_path, SR)
+    audio = read_audio(video_path, SR) if video_path else None   # "" = no file (live stream)
     if audio is None or len(audio) < SR * 0.5 or np.abs(audio).max() < 1e-4:
         return np.clip(lowpass(vis, 10.0, fps), 0, 1), "visual only (no audio, or silent track)"
     feats = audio_features(audio, fps, n)
