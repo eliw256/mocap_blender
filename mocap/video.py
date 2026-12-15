@@ -56,7 +56,7 @@ def probe(path: str) -> VideoInfo:
 
 
 def read_frames(info: VideoInfo, max_side: int, start: int = 0, count: int | None = None,
-                channels: int = 3):
+                channels: int = 3, out_fps: float | None = None):
     """Yield (frame_index, uint8 HxWxC) for frames [start, start+count). C=3 RGB, C=4 RGBA
     (the Metal GPU delegate of MediaPipe only accepts 4-channel images).
 
@@ -76,7 +76,8 @@ def read_frames(info: VideoInfo, max_side: int, start: int = 0, count: int | Non
     cmd += ["-i", info.path]
     if count is not None:
         cmd += ["-frames:v", str(count)]
-    cmd += ["-vf", f"scale={w}:{h}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgba" if channels == 4 else "rgb24", "-an", "-"]
+    vf = (f"fps={out_fps}," if out_fps else "") + f"scale={w}:{h}:flags=area"   # out_fps: a slower camera
+    cmd += ["-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgba" if channels == 4 else "rgb24", "-an", "-"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=w * h * channels * 4)
     frame_bytes = w * h * channels
     i = start

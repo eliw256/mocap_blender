@@ -1399,7 +1399,10 @@ def retarget_causal(rig, take, prof, window_s=3.0, min_frames=8, log=print):
     W = max(min_frames, int(round(window_s * fps)))
     local_out, loc_out = {}, np.zeros((n, 3))
     quiet = lambda *a, **k: None
+    import time as _time
+    ms = []
     for t in range(n):
+        t0 = _time.perf_counter()
         idx = np.arange(max(0, t - W + 1), t + 1)
         if len(idx) < min_frames:
             idx = np.r_[np.zeros(min_frames - len(idx), int), idx]
@@ -1413,7 +1416,10 @@ def retarget_causal(rig, take, prof, window_s=3.0, min_frames=8, log=print):
         loc_out[t] = loc[-1]
         for pb in rig.arm.pose.bones:                      # each window starts from the rest pose
             pb.matrix_basis = Matrix.Identity(4)
-    log(f"[retarget] causal: {n} frames, each from the {W / fps:.1f} s before it")
+        ms.append((_time.perf_counter() - t0) * 1e3)
+    ms = np.array(ms[min_frames:] or ms)
+    log(f"[retarget] causal: {n} frames, each from the {W / fps:.1f} s before it; "
+        f"ms/frame p50 {np.percentile(ms, 50):.1f} p95 {np.percentile(ms, 95):.1f}")
     return local_out, loc_out
 
 

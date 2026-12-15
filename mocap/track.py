@@ -121,6 +121,15 @@ class WholeBody3D:
     def __init__(self):
         from rtmlib import RTMPose3d, Wholebody3d
         from .devices import onnx_device
+        if onnx_device() == "cuda":
+            # onnxruntime-gpu needs CUDA 13 + cuDNN 9; without them it silently falls back
+            # to the CPU (measured: 154 ms/frame instead of 31). setup.sh installs them as
+            # pip wheels ([cuda,cudnn] extra); preload_dlls() makes them findable.
+            try:
+                import onnxruntime as ort
+                ort.preload_dlls()
+            except Exception:
+                pass
         self.pose = RTMPose3d(Wholebody3d.MODE["balanced"]["pose"], model_input_size=(288, 384),
                               backend="onnxruntime", device=onnx_device())
         self._det = None
@@ -190,7 +199,18 @@ def _make_landmarkers(gpu: bool = True):
 
 
 def _track_chunk(args):
-    path, max_side, start, count, gpu = args
+    """args: (path, max_side, start, count, gpu[, out_fps[, timing]]). out_fps reads the
+    video as a slower camera would deliver it; timing records ms per stage per frame in
+    out["_timing"] (mocap/profile_live.py)."""
+    path, max_side, start, count, gpu = args[:5]
+    out_fps = args[5] if len(args) > 5 else None
+    tm = {} if (len(args) > 6 and args[6]) else None
+    clock = time.perf_counter
+
+    def lap(name, t0):
+        if tm is not None:
+            tm.setdefault(name, []).append((clock() - t0) * 1e3)
+        return clock()
     import mediapipe as mp
     info = probe(path)
     W, H = info.scaled_size(max_side)
@@ -236,15 +256,23 @@ def _track_chunk(args):
 
     # Decode one frame *before* the chunk so camera motion at the boundary is known.
     pre = 1 if start > 0 else 0
-    for fi, frame in read_frames(info, max_side, start - pre, count + pre, channels=C):
+    fps_in = out_fps or info.fps
+    frames_it = read_frames(info, max_side, start - pre, count + pre, channels=C, out_fps=out_fps)
+    while True:
+        t0 = clock()
+        try:
+            fi, frame = next(frames_it)
+        except StopIteration:
+            break
         li = fi - start
         gray = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_RGBA2GRAY if C == 4 else cv2.COLOR_RGB2GRAY), None, fx=flow_scale, fy=flow_scale,
                           interpolation=cv2.INTER_AREA)
         if li < 0:
             prev_gray = gray
             continue
-        t_ms = int(round(fi * 1000.0 / info.fps)) + 1  # strictly increasing; 0 is the GPU self-test
+        t_ms = int(round(fi * 1000.0 / fps_in)) + 1  # strictly increasing; 0 is the GPU self-test
         img = mp.Image(image_format=FMT, data=frame)
+        t0 = lap("decode", t0)
 
         # ---- body
         pr = pose_lm.detect_for_video(img, t_ms)
@@ -255,6 +283,7 @@ def _track_chunk(args):
                                np.float32)
             out["pose_px"][li] = pose_px
             out["pose_world"][li] = [[l.x, l.y, l.z] for l in pr.pose_world_landmarks[0]]
+        t0 = lap("mediapipe_pose", t0)
 
         # ---- whole body, second model
         if wb3d is not None:
@@ -264,6 +293,7 @@ def _track_chunk(args):
                 r = None              # a second opinion must never stop tracking
             if r is not None:
                 out["rtm"][li] = r
+        t0 = lap("rtmw3d", t0)
 
         # ---- face (on a crop)
         box = _face_box(pose_px, prev_face)
@@ -281,6 +311,7 @@ def _track_chunk(args):
                 bs = {c.category_name: c.score for c in fr.face_blendshapes[0]}
                 out["face_bs"][li] = [bs.get(k, 0.0) for k in ARKIT]
                 out["face_mat"][li] = np.array(fr.facial_transformation_matrixes[0], np.float32)
+        t0 = lap("face_crop", t0)
 
         # ---- hands, pass 1: Holistic. It finds hands from the body skeleton instead of
         # a palm detector, so it copes far better with blurry or side-on hands.
@@ -304,6 +335,7 @@ def _track_chunk(args):
                 out["hand_score"][li, side] = 1.0
                 prev_hand[side] = h
 
+        t0 = lap("hands_holistic", t0)
         # ---- hands, pass 2: per-side crop + dedicated HandLandmarker for any hand
         # Holistic missed.
         for side in (0, 1):
@@ -332,6 +364,7 @@ def _track_chunk(args):
             out["hand_score"][li, side] = hr.handedness[0][0].score if hr.handedness else 1.0
             prev_hand[side] = h
 
+        t0 = lap("hands_crop", t0)
         # ---- camera motion: track background corners (person masked out)
         mask = np.full(gray.shape, 255, np.uint8)
         if pose_px is not None:
@@ -356,9 +389,13 @@ def _track_chunk(args):
                         s = math.hypot(A[0, 0], A[1, 0])
                         out["cam"][li] = (A[0, 2] / flow_scale, A[1, 2] / flow_scale, math.log(s), 1)
         prev_gray, prev_mask = gray, mask
+        lap("camera_flow", t0)
 
     for lm in (pose_lm, face_lm, hand_l, hand_r, holo):
         lm.close()
+    if tm is not None:
+        out["_timing"] = tm
+        out["_gpu"] = gpu
     return start, out
 
 

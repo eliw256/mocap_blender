@@ -610,6 +610,39 @@ can't see this). Live, 30 clips, zero lag:
 Offline with the same anchor frames on time reaches 13.6% (10.7% calibrated): the 0.65 s
 delay costs most of what SAM could give, so a faster SAM is the lever.
 
+**Live path profile** (`python -m mocap.profile_live`): every stage, one frame at a time,
+reading the video as a 10 fps camera, on the RTX 2070 SUPER box (3 clips x 120 frames):
+
+| stage | p50 ms | with SAM 3D Body in the background |
+|---|---|---|
+| decode (NVDEC) | 5 | 5 |
+| MediaPipe pose (heavy, CPU) | 64 | 61 |
+| RTMW3D (CUDA) | 44 | 71 |
+| face crop + FaceLandmarker | 14 | 13 |
+| hands: Holistic | 38 | 40 |
+| hands: crop fallback (only when Holistic misses; p95 30) | 0 | 0 |
+| camera flow | 3 | 3 |
+| solve (zero-lag causal solver) | 54 | 55 |
+| retarget (causal, Blender) | 27 | 28 |
+| **total, sequential** | **253** | **278** |
+
+Found on the way: RTMW3D had been running on the CPU (154 ms) because onnxruntime-gpu
+was missing CUDA 13 / cuDNN 9 and fell back silently; `setup.sh` now installs them as
+wheels (`onnxruntime-gpu[cuda,cudnn]`) and the tracker preloads them (31 ms isolated, 44
+in the pipeline). MediaPipe's GPU delegate on this Linux box passes its blank-frame
+self-test but then fails on the first real frame ("Failed to create custom tensor
+buffer"), so `MOCAP_MP_GPU=1` would crash tracking here; it stays on the CPU.
+
+Where the 153 ms over budget can come from: Holistic re-runs a pose model just to find
+hands (38 ms; the per-side hand crops already seeded by the pose wrists are the
+cheaper route); the solver re-solves a 3 s window every frame (54 ms; an incremental
+solver needs a few ms); the retarget re-runs Blender's whole retarget per frame (27 ms;
+a numpy port is angle 6); MediaPipe pose heavy on the CPU (64 ms; full/lite model or
+RTMW alone); and the stages run one after another although pose, RTMW, face and hands
+only need the frame (and last frame's crops), so on separate threads the critical path is
+the slowest of them, not the sum. SAM 3D Body in the background costs RTMW3D 27 ms of
+GPU contention.
+
 `mocap/stream_tune.py` tunes solver parameters for the live path at zero lag on sk_cost
 (train/validation split by performer). `mocap/sam_lite.py` is a negative result kept as a starting point: a
 per-frame MLP trained to predict SAM 3D Body from the trackers did no better than
@@ -631,6 +664,7 @@ To add a solver, subclass `LiveSolver` in `mocap/stream.py` and register it in `
 | `mocap/judge.py` | appeal metrics + fidelity guardrail used by the tuner |
 | `mocap/tune.py` | overnight parameter search and morning report |
 | `mocap/stream.py` | stream-replay harness: live (causal) solvers scored against the offline take |
+| `mocap/profile_live.py` | ms per stage of the live path at the stream's frame rate |
 | `mocap/glitch_check.py` | Gemma filmstrip glitch check (second opinion only) |
 | `mocap/label.py`, `mocap/label_ui.html` | glitch-marking page and the marks-vs-judge/Gemma report |
 | `mocap/gemma_review.py` | earlier Gemma pose-comparison reviewer (kept for reference; its control check shows it isn't reliable) |

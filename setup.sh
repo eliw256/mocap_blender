@@ -25,7 +25,9 @@ echo "== platform: $OS, NVIDIA GPU: $NVIDIA"
 # build elsewhere (it includes Apple's CoreML provider on macOS). Never both: they
 # install the same Python module and conflict.
 ORT=onnxruntime
-[[ "$OS" == "Linux" && $NVIDIA == 1 ]] && ORT=onnxruntime-gpu
+# the [cuda,cudnn] extra brings CUDA 13 + cuDNN 9 as wheels; without them onnxruntime-gpu
+# silently runs RTMW3D on the CPU (154 ms/frame instead of 31 on an RTX 2070 SUPER)
+[[ "$OS" == "Linux" && $NVIDIA == 1 ]] && ORT="onnxruntime-gpu[cuda,cudnn]"
 [[ -x .venv/bin/python ]] || uv venv --python 3.12 .venv   # never wipe an existing env
 uv pip install --python .venv/bin/python \
   "mediapipe==1.2.3" "opencv-python-headless>=4.10" "numpy>=2" "scipy>=1.13" rtmlib "$ORT"
