@@ -165,6 +165,12 @@ def average_quat(qs: np.ndarray) -> np.ndarray:
     return v[:, -1]
 
 
+def frames(n30: float, fps: float) -> int:
+    """A window of n30 frames at 30 fps, as a frame count at `fps` (at least 1). Windows in
+    this code base were tuned at 30 fps; this keeps their DURATION at any frame rate."""
+    return max(1, int(round(n30 * fps / 30.0)))
+
+
 def hampel(x: np.ndarray, half_window: int = 3, k: float = 3.0) -> np.ndarray:
     """Spike remover. Any sample further than k robust standard deviations from the
     median of its neighbourhood is replaced by that median. A low-pass filter would

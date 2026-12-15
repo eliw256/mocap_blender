@@ -579,6 +579,17 @@ Pops' frame-to-frame step is per frame, not per second, so raw pops can't be com
 across frame rates: on the same motion, 6.8% of segment-frames cross the dead zone at
 30 fps, 16.9% at 10 fps. Compare each rate with offline at the same rate.
 
+Windows that were counted in frames (spike filters in the solver and the retarget, the
+foot lock's 3-frame minimum plant and 5-frame ramp) are now durations: the frame count
+they had at 30 fps (`filters.frames()`), and the two flip-fixing Viterbis weigh their
+per-frame evidence by 30/fps. Takes at 30 fps are unchanged bit for bit (25 fps clips
+move by up to 1 cm). Offline at 10 fps now agrees better with offline at 30 fps on the
+same frames (sk_cost 4.28 -> 3.66, dev 8.0 -> 7.1 deg; 15 fps: 1.81 -> 1.55, 5.3 -> 5.0), and
+live at zero lag improves at 10 fps (8 clips: sk_cost 2.46 -> 2.20, dev 7.5 -> 6.9 deg).
+Live sk_cost still rises with fps (10: 2.2, 15: 3.6, 30: 7.3) because offline at 30 fps
+is much cleaner than at 10 fps while a zero-lag solver can't use the extra samples, so
+"equal sk_cost at every fps" isn't reachable by settings alone.
+
 `mocap/stream_tune.py` tunes solver parameters for the live path at zero lag on sk_cost
 (train/validation split by performer). `mocap/sam_lite.py` is a negative result kept as a starting point: a
 per-frame MLP trained to predict SAM 3D Body from the trackers did no better than

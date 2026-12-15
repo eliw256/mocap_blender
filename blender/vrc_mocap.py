@@ -113,6 +113,11 @@ def gauss_np(x, cutoff, fps):
     return out.reshape(x.shape)
 
 
+def _frames(n30, fps):
+    """n30 frames at 30 fps as a frame count at `fps`: windows keep their duration."""
+    return max(1, int(round(n30 * fps / 30.0)))
+
+
 def hampel_np(x, hw=2, k=3.0):
     x = np.array(x, float, copy=True)
     if len(x) < 2 * hw + 1:
@@ -1087,7 +1092,7 @@ def retarget(rig, take, prof, log=print):
     # (a seated avatar no longer sinks out of frame) and take bounce/crouch/jump
     # from what the camera saw the hips do instead.
     w_leg = np.clip(gauss_np(smoothstep_np(0.35, 0.75, np.asarray(take["leg_conf"], float)), 1.0, fps), 0, 1)
-    g = hampel_np(ground_z - low, 3, 3.0)
+    g = hampel_np(ground_z - low, _frames(3, fps), 3.0)
     g_fast = gauss_np(g, sm["root_hz"], fps)
     g_slow = gauss_np(g, 0.3, fps)
     vgain = float(prof.get("exaggerate", {}).get("vertical", 1.0))
@@ -1130,10 +1135,10 @@ def retarget(rig, take, prof, log=print):
                 e = f
                 while e < n and on[e]:
                     e += 1
-                if e - f >= 3:
+                if e - f >= _frames(3, fps):
                     pts = [fk_leg(Qs[i], s, hips_pos[i])[2] for i in range(f, e)]
                     pin = sum(pts, Vector()) / len(pts)
-                    ramp = 5
+                    ramp = _frames(5, fps)
                     for i in range(max(0, f - ramp), min(n, e + ramp)):
                         if f <= i < e:
                             w = min(1.0, (i - f + 1) / ramp, (e - i) / ramp) * 0.5 + 0.5
@@ -1189,7 +1194,7 @@ def retarget(rig, take, prof, log=print):
     amp = float(ex.get("motion", 0.0))
     for b, arr in local.items():
         hz = sm["fingers_hz"] if b in finger_bones else sm["eyes_hz"] if b in eye_bones else sm["body_hz"]
-        arr = gauss_np(hampel_np(arr, 2, 3.0), hz, fps)
+        arr = gauss_np(hampel_np(arr, _frames(2, fps), 3.0), hz, fps)
         if amp > 0 and b not in finger_bones and b not in eye_bones:
             # Exaggeration, the animator's way: amplify each bone's deviation from its
             # own slow-moving average. Swings, leans and accents get bigger; the

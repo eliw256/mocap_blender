@@ -33,7 +33,7 @@ import os
 import numpy as np
 
 from . import params as prm
-from .filters import (average_quat, fill_gaps, frame_from_axes, gap_distance, gauss_smooth,
+from .filters import (frames, average_quat, fill_gaps, frame_from_axes, gap_distance, gauss_smooth,
                       hampel, lowpass, make_continuous, mat_to_quat, normalize, quat_angle,
                       quat_conj, quat_mul, quat_to_mat, slerp, smooth_quats, smoothstep)
 
@@ -155,6 +155,7 @@ def fix_pose_flips(trk, log=print):
     px = trk["pose_px"].astype(np.float64)
     face = trk["face_px"].astype(np.float64)
     n = len(world)
+    per_frame = 30.0 / float(trk.get("fps", 30.0))
     head_f = _head_forward(trk)
     limbs = list(range(11, 33))
     mirror = np.array([1, 1, -1.0])
@@ -211,7 +212,7 @@ def fix_pose_flips(trk, log=print):
                 fwd = normalize(np.cross(lat, up))
                 dot = float(np.dot(normalize(fwd[[0, 1]]), normalize(head_f[f, [0, 1]])))
                 cost += 1.0 * max(0.0, -dot - 0.2)
-            U[f, k] = cost
+            U[f, k] = cost * per_frame   # tuned at 30 fps: same weight per second at any fps
 
     # Viterbi over valid frames
     idx = np.nonzero(valid)[0]
@@ -540,7 +541,7 @@ def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
     segs = [(L_SH, R_SH), (L_HIP, R_HIP), (L_SH, L_HIP), (R_SH, R_HIP)]
     wl = sum(np.linalg.norm(P[:, a] - P[:, b], axis=1) for a, b in segs)
     pl = sum(np.linalg.norm(q[:, a] - q[:, b], axis=1) for a, b in segs)
-    mpp = gauss_smooth(hampel(wl / np.maximum(pl, 1), 5, 2.5), 1.0, fps)
+    mpp = gauss_smooth(hampel(wl / np.maximum(pl, 1), frames(5, fps), 2.5), 1.0, fps)
     changed = 0
     # Torso first: a body bending toward the camera looks SHORT in the image (excited.mp4
     # leans in while crouching); its known length says by how much. The hip centre is the
@@ -592,7 +593,7 @@ def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
     return P
 
 
-def fix_depth_flips(P, log=print):
+def fix_depth_flips(P, log=print, fps=30.0):
     """When a limb points nearly at (or away from) the camera, one image can't tell
     whether the far end is in front of or behind the near end, and MediaPipe flips
     its guess frame to frame (measured: forearms swinging 124 deg in one frame).
@@ -613,6 +614,7 @@ def fix_depth_flips(P, log=print):
         L = np.linalg.norm(v, axis=1) + 1e-9
         U = np.zeros((n, 2))
         U[:, 1] = 0.15 + 2.0 * np.abs(v[:, 1]) / L       # flipping a strongly-deep segment is a big claim
+        U *= 30.0 / fps            # per-frame evidence was tuned at 30 fps: same weight per SECOND
         D = U[0].copy()
         back = np.zeros((n, 2), int)
         for t in range(1, n):
@@ -640,7 +642,7 @@ def adaptive_quat_smooth(q, conf, fps, sharp_hz, soft_hz):
     guessed stretches are smoothed hard (soft_hz). The less sure we are, the less we
     let the estimate move."""
     q = make_continuous(q)
-    q = hampel(q, 3, 3.0)
+    q = hampel(q, frames(3, fps), 3.0)
     a = normalize(gauss_smooth(q, sharp_hz, fps))
     b = normalize(gauss_smooth(q, soft_hz, fps))
     w = np.clip(np.asarray(conf, float), 0, 1)
@@ -684,8 +686,8 @@ def solve_body(trk, fps, log=print):
                          rtm_z=trk.get("rtm_z33"))
     # (with SAM 3D Body the limbs already reproject onto the image within a few pixels,
     #  so re-deriving them from 2D would only add the 2D trackers' noise)
-    P = fix_depth_flips(P, log)          # per-limb front/back ambiguity, whole clip
-    P = hampel(P, 3, prm.get("body.hampel_k"))          # delete one-frame glitches first...
+    P = fix_depth_flips(P, log, fps)     # per-limb front/back ambiguity, whole clip
+    P = hampel(P, frames(3, fps), prm.get("body.hampel_k"))          # delete one-frame glitches first...
     P = gauss_smooth(P, prm.get("body.smooth_hz"), fps)  # ...then smooth (zero-phase, no overshoot)
     P = stabilize_lateral(P, fps)
     conf = np.clip(lowpass(conf, prm.get("body.conf_hz"), fps), 0, 1)   # slow weights -> no popping
@@ -812,7 +814,7 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
             np.linalg.norm(q[:, 11] - q[:, 12], axis=1)
         tor_w = np.linalg.norm((body[:, 11] + body[:, 12]) / 2 - (body[:, 23] + body[:, 24]) / 2, axis=1) + \
             np.linalg.norm(body[:, 11] - body[:, 12], axis=1)
-        mpp = gauss_smooth(hampel(tor_w / np.maximum(tor_px, 1), 5, 2.5), 1.0, fps)
+        mpp = gauss_smooth(hampel(tor_w / np.maximum(tor_px, 1), frames(5, fps), 2.5), 1.0, fps)
     rtm_src = {0: np.zeros(n, bool), 1: np.zeros(n, bool)}
     for side in (0, 1):
         hw = mp_to_blender(trk["hand_world"][:, side].astype(np.float64))
@@ -904,7 +906,7 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
             local = fill_gaps(np.where(valid[:, None, None], local, np.nan), valid)
             a = smoothstep(0.25, 0.7, dist)[:, None, None]   # ease to relaxed in long gaps
             local = (1 - a) * local + a * relaxed_hand(side)
-            shapes[:, side] = gauss_smooth(hampel(local, 2, 3.0), prm.get("hands.shape_hz"), fps)
+            shapes[:, side] = gauss_smooth(hampel(local, frames(2, fps), 3.0), prm.get("hands.shape_hz"), fps)
             conf[:, side] = w
             log(f"[solve] hand {'LR'[side]}: {valid.sum()}/{n} frames tracked ({rejected} implausible rejected)")
         else:
@@ -1089,7 +1091,7 @@ def solve_face(trk, fps, seed=0, log=print):
         g = g - np.median(g[eyes_ok], axis=0) * 0.5   # half-remove a constant bias (camera above/below eye line)
     else:
         g = np.zeros_like(g)
-    g = gauss_smooth(hampel(g, 3, 2.5), prm.get("gaze.hz"), fps)
+    g = gauss_smooth(hampel(g, frames(3, fps), 2.5), prm.get("gaze.hz"), fps)
     g = 0.8 * np.tanh(g / 0.8)
     gaze = g * (1 - fade[:, :1])
     face_conf = 1 - fade[:, 0]
@@ -1177,7 +1179,7 @@ def solve_root(trk, body, conf, fps, focal_scale=0.8, log=print):
         zs = trk["sam_hip_cam"][:, 2].astype(np.float64)
         Z = np.where(sam_v & ~np.isnan(zs), zs, Z)
         log("[solve] depth from SAM 3D Body's camera-space body")
-    Z = gauss_smooth(hampel(fill_gaps(Z), 5, 2.5), 0.7, fps)
+    Z = gauss_smooth(hampel(fill_gaps(Z), frames(5, fps), 2.5), 0.7, fps)
 
     # anchor: hip centre in pixels; if hips are off-screen, project from shoulders
     hip_c = conf[:, [L_HIP, R_HIP]].min(1)
@@ -1189,9 +1191,9 @@ def solve_root(trk, body, conf, fps, focal_scale=0.8, log=print):
     X = (anchor[:, 0] - cx) * Z / f
     Yup = -(anchor[:, 1] - cy) * Z / f
     root = np.stack([X - X[0], Z - Z[0], Yup], 1)
-    root[:, 0] = gauss_smooth(hampel(root[:, 0], 4, 3.0), prm.get("root.x_hz"), fps)
+    root[:, 0] = gauss_smooth(hampel(root[:, 0], frames(4, fps), 3.0), prm.get("root.x_hz"), fps)
     root[:, 1] = gauss_smooth(root[:, 1], prm.get("root.depth_hz"), fps)
-    root[:, 2] = gauss_smooth(hampel(root[:, 2], 4, 3.0), prm.get("root.z_hz"), fps)
+    root[:, 2] = gauss_smooth(hampel(root[:, 2], frames(4, fps), 3.0), prm.get("root.z_hz"), fps)
 
     # --- ground & jumps. Hip height above the lowest foot comes from the 3D skeleton;
     # the hip's height in the room comes from the camera. Their difference is the floor
@@ -1214,7 +1216,7 @@ def solve_root(trk, body, conf, fps, focal_scale=0.8, log=print):
     # bent knees with planted feet and a rise into feet leaving the floor.
     w3 = int(fps * 1.5)
     zb = np.array([np.median(root[max(0, i - w3):i + w3, 2]) for i in range(n)])
-    vert = gauss_smooth(hampel(root[:, 2] - zb, 3, 3.0), prm.get("root.vert_hz"), fps)
+    vert = gauss_smooth(hampel(root[:, 2] - zb, frames(3, fps), 3.0), prm.get("root.vert_hz"), fps)
     vert = gate_small_rises(vert, leg_conf)
 
     # --- foot contacts (for foot locking in Blender)
