@@ -207,6 +207,13 @@ def clip_cost(metrics, base):
     terms = {}
     for k, w in WEIGHTS.items():
         terms[k] = w * metrics[k] / max(base[k], FLOORS[k])
+    terms.update(fidelity_penalties(metrics, base))
+    return float(sum(terms.values())), terms
+
+
+def fidelity_penalties(metrics, base):
+    """The guardrail terms of clip_cost: zero within tolerance, steep beyond it."""
+    terms = {}
     for k, tol in FID_TOL.items():
         if k in metrics and k in base:
             if k == "fid_motion":       # stored as fraction lost; compare fractions kept
@@ -217,4 +224,4 @@ def clip_cost(metrics, base):
             else:
                 loss = metrics[k] / max(base[k], FLOORS[k]) - 1
             terms[k] = FID_PENALTY * max(0.0, loss - tol)
-    return float(sum(terms.values())), terms
+    return terms

@@ -504,6 +504,41 @@ re-running after adding marks only asks about the new frames. With enough marks 
 what to tune the judge's weights and thresholds against, and the source of examples to
 show Gemma.
 
+### 19. Stream replay: measuring a live solver against the offline take
+Today's quality comes from seeing the whole clip; a live solver only sees the past. The
+replay harness ([mocap/replay.py](mocap/replay.py)) measures exactly that gap on the cached
+clips, so every live change can be scored the same way:
+
+```bash
+.venv/bin/python -m mocap.replay                          # all cached clips, 10 fps, offline + naive window
+.venv/bin/python -m mocap.replay --fps 10 15 30           # FPS-independence check
+.venv/bin/python -m mocap.replay --solver window --lag 3  # commit 3 frames behind live (0.3 s at 10 fps)
+.venv/bin/python -m mocap.replay --no-blender             # skeleton + fidelity only, no avatar needed
+.venv/bin/python -m mocap.replay --track-ms 47 --no-sam3d # charge tracker time; no SAM 3D Body in the live path
+```
+
+- **Stream:** each clip's tracking is resampled to the target rate (camera-motion deltas are
+  composed across skipped frames) and fed one frame at a time on a simulated clock: frame k
+  arrives at k/fps. Each `push()` is timed on this machine. A busy solver skips to the newest
+  frame (`--policy drop`, as a live system would) or queues every frame (`--policy queue`).
+- **Reference:** the offline solver on the same resampled frames, i.e. what today's program
+  would make from a 10 fps video. The built-in `offline` solver replays it through the
+  harness and must score exactly 1.00 (a self-check).
+- **Scores, relative to the reference (1.00 = offline quality, lower is better):** `cost` is
+  judge.py on the retargeted avatar; `sk_cost` is pops, jitter and the fidelity guardrail on
+  the solved skeleton before retargeting; `dev` is how many degrees the live limbs point away
+  from the offline take's. Plus latency (p50/p95/max, from frame arrival to commit; budget
+  0.5 s at p95), the share of frames the pipeline kept up with, and coverage.
+- **Caveat:** Blender's retarget still smooths and plans over the whole take, so `cost` can
+  hide jitter a fully live pipeline would show. `sk_cost` and `dev` don't have that blind
+  spot.
+- **A live solver** is a `LiveSolver` subclass: `push(k, frame)` returns the frames it commits
+  (`{frame: take row}`), `take_meta()` the per-take fields. Run it with
+  `--solver package.module:Class`. The built-in `window` solver is the naive baseline: the
+  unchanged offline solver on the last few seconds, every frame.
+- Results go to `reviews/replay/<name>/report.md` and `results.json`. Mechanics tests:
+  `python -m pytest tests/test_replay.py` (numpy only).
+
 ## Files
 
 | path | what |
@@ -517,6 +552,7 @@ show Gemma.
 | `mocap/params.py` | tunable solver knobs, their defaults and search ranges |
 | `mocap/judge.py` | appeal metrics + fidelity guardrail used by the tuner |
 | `mocap/tune.py` | overnight parameter search and morning report |
+| `mocap/replay.py`, `tests/test_replay.py` | stream-replay harness: live solvers vs. the offline take, latency, fps |
 | `mocap/glitch_check.py` | Gemma filmstrip glitch check (second opinion only) |
 | `mocap/label.py`, `mocap/label_ui.html` | glitch-marking page and the marks-vs-judge/Gemma report |
 | `mocap/gemma_review.py` | earlier Gemma pose-comparison reviewer (kept for reference; its control check shows it isn't reliable) |
