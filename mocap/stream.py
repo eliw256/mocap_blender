@@ -193,7 +193,41 @@ class WindowResolve(LiveSolver):
         return self._static_out
 
 
-SOLVERS = {"window": WindowResolve}
+class CausalSolver(WindowResolve):
+    """Zero-lag live solver: the offline solver on the last `window` seconds, committing
+    to the newest frame at once, plus causal clean-up of what that frame can't know.
+
+    Measured on 4 clips (judge vs. offline, lower is better): adding a spike gate or
+    One Euro filters on the output made it WORSE (3.84 -> 4.5-5.5): any smoothing at
+    zero lag trails the tracking and the judge's fidelity terms see it, and a gate that
+    holds then releases a sample turns spikes into steps (pops). So the output stays as
+    solved, except foot contacts, which flicker at the newest frame (20-45% more on/off
+    switches than offline): they get hysteresis, which costs no delay.
+    """
+    name = "causal"
+
+    def __init__(self, window=3.0, lag=0.0, min_s=1.0, on=0.65, off=0.35):
+        super().__init__(window=window, lag=0.0, min_s=min_s)
+        self.on, self.off = on, off
+
+    def describe(self):
+        return f"causal (window {self.window:g} s, lag 0, contact hysteresis {self.off:g}/{self.on:g})"
+
+    def reset(self, static, fps):
+        super().reset(static, fps)
+        self.planted = np.zeros(2, bool)
+
+    def _emit(self, upto):
+        res = super()._emit(upto)
+        for _f, fr in res:
+            c = fr["contacts"].astype(np.float64)
+            self.planted = np.where(self.planted, c > self.off, c > self.on)
+            # keep the soft value inside the band, snapped to the planted state's side
+            fr["contacts"] = np.where(self.planted, np.maximum(c, 0.51), np.minimum(c, 0.49)).astype(np.float32)
+        return res
+
+
+SOLVERS = {"window": WindowResolve, "causal": CausalSolver}
 
 
 # ------------------------------------------------------------------ replay one clip
@@ -205,14 +239,8 @@ def load_clip(clip):
 
 
 def offline_ref(clip, trk, sam):
-    """The offline take at full frame rate: takes/<clip>.take.npz if it was solved with
-    the current default parameters, else solved now (with defaults)."""
-    p = os.path.join(TAKES, f"{clip}.take.npz")
-    want = json.dumps(params.DEFAULTS, sort_keys=True)
-    if os.path.exists(p):
-        t = dict(np.load(p, allow_pickle=False))
-        if str(t.get("solver_params", want)) == want and len(t["joints"]) == len(trk["pose_px"]):
-            return t
+    """The offline take at full frame rate, solved now with the current code and default
+    parameters (the saved takes/<clip>.take.npz can predate solver changes)."""
     params.load({})
     out = solve_arrays(trk, sam, log=_quiet)
     out.pop("_vis_info", None)
@@ -302,7 +330,7 @@ def judge_costs(takes, trk, work, clip, workers):
     return out
 
 
-def run_clip(clip, fps, solver, sam_mode, blender, work, workers):
+def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None):
     trk_full, sam_full = load_clip(clip)
     fps_src = float(trk_full["fps"])
     ref_full = offline_ref(clip, trk_full, sam_full)
@@ -311,7 +339,7 @@ def run_clip(clip, fps, solver, sam_mode, blender, work, workers):
     sam = take_slice(sam_full, idx, n=len(trk_full["pose_px"])) if (sam_full is not None and sam_mode == "oracle") else None
     ref = take_slice(ref_full, idx, n=len(trk_full["pose_px"]), fps=fps)
 
-    params.load({})
+    params.load(prm or {})
     off = solve_arrays(trk, sam, log=_quiet)
     off.pop("_vis_info", None)
     live, times, first = replay(solver, trk, sam, fps)
@@ -343,7 +371,10 @@ def run_clip(clip, fps, solver, sam_mode, blender, work, workers):
 def fmt_report(results, cfg):
     L = [f"# Stream replay: {cfg['name']}", "",
          f"{cfg['when']} · solver: **{cfg['solver']}** · SAM 3D Body: {cfg['sam3d']} · "
-         f"{len({r['clip'] for r in results})} clips", ""]
+         f"{len({r['clip'] for r in results})} clips"
+         + (f" · params: `{cfg['params']}`" if cfg.get("params") else ""), ""]
+    if cfg.get("note"):
+        L += [f"*{cfg['note']}.*", ""]
     for fps in sorted({r["fps"] for r in results}):
         rs = [r for r in results if r["fps"] == fps]
         m = lambda f: float(np.mean([f(r) for r in rs]))
@@ -389,13 +420,16 @@ def main(argv=None):
     ap.add_argument("clips", nargs="*", help="clip names in takes/ (default: all with a .track.npz)")
     ap.add_argument("--fps", type=float, nargs="+", default=[10.0])
     ap.add_argument("--solver", default="window", choices=sorted(SOLVERS))
-    ap.add_argument("--window", type=float, default=3.0, help="window solver: seconds of history")
+    ap.add_argument("--window", type=float, default=3.0, help="seconds of history the solver re-solves")
     ap.add_argument("--lag", type=float, default=0.5, help="window solver: commit this far behind live (s)")
     ap.add_argument("--sam3d", choices=["none", "oracle"], default="none",
                     help="none: live has no SAM 3D Body (it can't run at 10 fps); oracle: it does, every frame")
     ap.add_argument("--no-blender", action="store_true", help="skip the judge (no avatar retarget)")
     ap.add_argument("--name", help="results folder under reviews/stream/ (default: timestamp)")
-    ap.add_argument("--workers", type=int, default=3, help="parallel Blender jobs")
+    ap.add_argument("--workers", type=int, default=3, help="parallel Blender jobs per clip")
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="clips in parallel (faster, but compute times are then not trustworthy)")
+    ap.add_argument("--params", help="JSON of solver parameter overrides for the live and offline@fps solves")
     a = ap.parse_args(argv)
 
     clips = a.clips or sorted(f[:-10] for f in os.listdir(TAKES) if f.endswith(".track.npz"))
@@ -403,25 +437,41 @@ def main(argv=None):
     out_dir = os.path.join(ROOT, "reviews", "stream", name)
     work = os.path.join(out_dir, "work")
     os.makedirs(work, exist_ok=True)
-    solver = SOLVERS[a.solver](window=a.window, lag=a.lag) if a.solver == "window" else SOLVERS[a.solver]()
+    solver = SOLVERS[a.solver](window=a.window, lag=a.lag)
     cfg = {"name": name, "when": f"{dt.datetime.now():%Y-%m-%d %H:%M}", "solver": solver.describe(),
-           "sam3d": a.sam3d, "fps": a.fps, "clips": clips, "argv": sys.argv[1:]}
+           "sam3d": a.sam3d, "fps": a.fps, "clips": clips, "argv": sys.argv[1:],
+           "params": a.params}
     results = []
-    for clip in clips:
-        for fps in a.fps:
+    jobs = [(clip, fps) for clip in clips for fps in a.fps]
+    run = lambda cf_: run_clip(cf_[0], cf_[1], solver, a.sam3d, not a.no_blender, work, a.workers, a.params)
+
+    def done(cf_, r, t0):
+        results.append(r)
+        j = r.get("judge")
+        log(f"[stream] {cf_[0]} @ {cf_[1]:g} fps: body {r['vs_ref']['live']['body_deg']:.1f} deg "
+            f"(offline {r['vs_ref']['offline']['body_deg']:.1f}), "
+            + (f"judge {j['live']['cost']:.2f} (offline {j['offline']['cost']:.2f}), " if j else "")
+            + f"p95 {r['compute_ms']['p95']:.0f} ms ({time.time() - t0:.0f} s)")
+        json.dump({"config": cfg, "results": results}, open(os.path.join(out_dir, "results.json"), "w"), indent=1)
+
+    if a.jobs > 1:
+        cfg["note"] = f"{a.jobs} clips in parallel: compute times are not trustworthy"
+        t0 = time.time()
+        with cf.ProcessPoolExecutor(a.jobs) as ex:
+            futs = {ex.submit(run_clip, c, f, solver, a.sam3d, not a.no_blender, work, a.workers, a.params): (c, f)
+                    for c, f in jobs}
+            for fu in cf.as_completed(futs):
+                try:
+                    done(futs[fu], fu.result(), t0)
+                except Exception as e:
+                    log(f"[stream] {futs[fu][0]} @ {futs[fu][1]:g} fps FAILED: {e}")
+    else:
+        for cf_ in jobs:
             t0 = time.time()
             try:
-                r = run_clip(clip, fps, solver, a.sam3d, not a.no_blender, work, a.workers)
+                done(cf_, run(cf_), t0)
             except Exception as e:                                     # one bad clip shouldn't end the run
-                log(f"[stream] {clip} @ {fps:g} fps FAILED: {e}")
-                continue
-            results.append(r)
-            j = r.get("judge")
-            log(f"[stream] {clip} @ {fps:g} fps: body {r['vs_ref']['live']['body_deg']:.1f} deg "
-                f"(offline {r['vs_ref']['offline']['body_deg']:.1f}), "
-                + (f"judge {j['live']['cost']:.2f} (offline {j['offline']['cost']:.2f}), " if j else "")
-                + f"p95 {r['compute_ms']['p95']:.0f} ms ({time.time() - t0:.0f} s)")
-            json.dump({"config": cfg, "results": results}, open(os.path.join(out_dir, "results.json"), "w"), indent=1)
+                log(f"[stream] {cf_[0]} @ {cf_[1]:g} fps FAILED: {e}")
     if not results:
         sys.exit("no clip finished")
     rep = fmt_report(results, cfg)

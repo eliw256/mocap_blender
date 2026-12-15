@@ -34,3 +34,5 @@ reviews/labels/gemma_cache.json
 
 # Stream-replay harness scratch (retargeted takes/motion per run)
 reviews/stream/*/work/
+models_lite/
+reviews/stream/tune_*/work/

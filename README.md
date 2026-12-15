@@ -535,11 +535,33 @@ on the RTX 2070 SUPER box:
 | live, SAM 3D Body every frame (oracle) | 2.21 (median 2.0) | 4.5° | 20° | 56 ms |
 | offline at 10 fps, SAM 3D Body | 1.89 (median 1.4) | 3.8° | 12° | |
 
-What it says: losing SAM 3D Body is most of the gap, far more than losing the future;
-with SAM the window solver is close to offline except for the head; the solve fits the
-budget (real time on every clip), but 0.5 s lag + compute is 554 ms, just over the 0.5 s
-target. To add a solver, subclass `LiveSolver` in `mocap/stream.py` and register it in
-`SOLVERS`.
+What it said: losing SAM 3D Body was most of the gap. Chasing that gap found the
+no-SAM solver path, not the trackers, was losing the quality (measured 2D fidelity:
+MediaPipe's raw 3D 16 deg, after the solver 15 deg, SAM 3D Body 8 deg). Three fixes, all on
+the no-SAM path only (the SAM path, and so the offline takes, are unchanged bit for bit):
+
+- `lift_from_2d` now also rebuilds the end segments (hand points, thumbs, heels, toes)
+  from 2D. MediaPipe's 3D was 19-51 deg off there. Fidelity 15.2 -> 6.2 deg.
+- A "face" found on the back of the head (AIST back views) no longer turns the whole
+  body around: without SAM, MediaPipe's and RTMW3D's own depths say which way the head
+  faces. aist2_PO_sFM_c05 had every frame left/right swapped.
+- RTMW hand fills whose fingertips reach 3+ palm lengths are rejected (depth noise
+  around a tiny palm; seen live with fingertips 8 palms out).
+
+Live without SAM 3D Body, judge vs. offline take (30 clips, 10 fps): **15.1 -> 2.68** at
+0.5 s lag (median 2.03; offline at 10 fps: 2.39). With a 100 ms total delay target the
+solver can't wait at all: at zero lag (`--solver causal`, `--lag 0`) it is **4.41**,
+mostly foot slide. Smoothing or spike-gating the zero-lag output made it worse (any
+smoothing trails the tracking, which the fidelity terms see). Note that the judge
+retargets in Blender, whose foot lock and face-contact plan look at the whole take:
+live scores are flattered until the retarget has a causal mode too.
+
+`mocap/stream_tune.py` tunes solver parameters for the live path (train/validation split
+by performer). `mocap/sam_lite.py` is a negative result kept as a starting point: a
+per-frame MLP trained to predict SAM 3D Body from the trackers did no better than
+MediaPipe's own 3D (18 deg vs. 18 deg limb error, cross-validated by performer).
+
+To add a solver, subclass `LiveSolver` in `mocap/stream.py` and register it in `SOLVERS`.
 
 ## Files
 

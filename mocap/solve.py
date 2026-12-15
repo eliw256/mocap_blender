@@ -175,9 +175,21 @@ def fix_pose_flips(trk, log=print):
     # outvoted SAM and turned the body around for 9 frames). Facing the camera the nose
     # is ~12 cm in front of the ears, walking away 8-13 cm behind.
     back_of_head = np.zeros(n, bool)
+    nose_d = world[:, 0, 2] - (world[:, 7, 2] + world[:, 8, 2]) / 2
     if sam_v is not None:
-        nose_d = world[:, 0, 2] - (world[:, 7, 2] + world[:, 8, 2]) / 2
         back_of_head = np.asarray(sam_v, bool)[:n] & (nose_d > 0.04)
+    else:
+        # Without SAM 3D Body, MediaPipe's and RTMW3D's own depths vote. Both get facing
+        # right on AIST's back views (nose ~10 cm behind the ears; facing the camera ~8-11
+        # cm in front), where a handful of false faces had turned whole clips around
+        # (aist2_PO_sFM_c05: every frame left/right swapped).
+        votes = [nose_d]
+        if "rtm" in trk:
+            r = trk["rtm"].astype(np.float64)
+            votes.append(r[:, 0, 2] - (r[:, 3, 2] + r[:, 4, 2]) / 2)
+        st = np.stack(votes)
+        cnt = np.isfinite(st).sum(0)
+        back_of_head = np.nansum(st, 0) / np.maximum(cnt, 1) > 0.04
     for f in np.nonzero(valid)[0]:
         eye_side = 0.0
         if not np.isnan(face[f, 0, 0]) and not back_of_head[f]:
@@ -192,7 +204,7 @@ def fix_pose_flips(trk, log=print):
                 for a_, b_ in ((L_SH, R_SH), (L_HIP, R_HIP)):
                     dx = (q[a_, 0] - q[b_, 0]) / tor
                     cost += 1.5 * max(0.0, -dx * eye_side)
-            if not np.isnan(head_f[f, 0]):
+            if not np.isnan(head_f[f, 0]) and not (sam_v is None and back_of_head[f]):   # false face
                 bb = mp_to_blender(w)
                 lat = (bb[L_SH] - bb[R_SH]) + (bb[L_HIP] - bb[R_HIP])
                 up = (bb[L_SH] + bb[R_SH] - bb[L_HIP] - bb[R_HIP]) / 2
@@ -499,6 +511,14 @@ _CHAINS = [
     (L_HIP, L_KNEE, [L_KNEE, L_ANK, L_HEEL, L_TOE]), (L_KNEE, L_ANK, [L_ANK, L_HEEL, L_TOE]),
     (R_HIP, R_KNEE, [R_KNEE, R_ANK, R_HEEL, R_TOE]), (R_KNEE, R_ANK, [R_ANK, R_HEEL, R_TOE]),
 ]
+_END_SEGS = [
+    # lift_from_2d also rebuilds the end segments: MediaPipe's 3D is worst exactly here (measured against the 2D,
+    # hand points 19-51 deg off, heels 30-36 deg; SAM 3D Body ~10), while the 2D sees them
+    # well. Lifting them took no-SAM fidelity from 15.2 to 6.2 deg (SAM 3D Body: 8.0).
+    (L_WR, L_INDEX, [L_INDEX]), (L_WR, L_PINKY, [L_PINKY]), (L_WR, L_THUMB, [L_THUMB]),
+    (R_WR, R_INDEX, [R_INDEX]), (R_WR, R_PINKY, [R_PINKY]), (R_WR, R_THUMB, [R_THUMB]),
+    (L_ANK, L_HEEL, [L_HEEL]), (L_ANK, L_TOE, [L_TOE]), (R_ANK, R_HEEL, [R_HEEL]), (R_ANK, R_TOE, [R_TOE]),
+]
 
 
 def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
@@ -545,7 +565,7 @@ def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
     delta = new - v
     upper = list(range(0, 23))
     P[:, upper] += delta[:, None, :]
-    for p, c, kids in _CHAINS:
+    for p, c, kids in _CHAINS + _END_SEGS:
         v = P[:, c] - P[:, p]
         Lw = np.linalg.norm(v, axis=1)
         L = float(np.median(Lw[valid])) if valid.any() else float(np.median(Lw))
@@ -803,7 +823,14 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
             R_ = hand_frame(np.nan_to_num(h))
             lc = np.einsum("nji,nkj->nki", R_, np.nan_to_num(h) - np.nan_to_num(h)[:, :1])
             pl = np.linalg.norm(lc[:, 9], axis=1) + 1e-9
-            return (lc[:, 4, 0] / pl > -0.05) & (palm_sign_ * lc[:, [8, 12, 16, 20], 2].mean(1) / pl > -0.12)
+            # and in proportion: no fingertip is 3 palm lengths from the wrist. RTMW's hand,
+            # when small in the image, can be mostly depth noise around a tiny palm (seen
+            # live: fingertips 8 palms out, aist2_JS_sBM_c04)
+            reach = np.linalg.norm(lc[:, [4, 8, 12, 16, 20]], axis=-1).max(1) / pl
+            # (no-SAM path only for now: on the SAM path it also changes today's offline
+            # takes, which are the yardstick the live work is measured against)
+            return (lc[:, 4, 0] / pl > -0.05) & (palm_sign_ * lc[:, [8, 12, 16, 20], 2].mean(1) / pl > -0.12) \
+                & ((reach < 3.0) | (trk.get("sam_valid") is not None))
         if have_rtm:
             k0 = 91 if side == 0 else 112
             hr = rtm[:, k0:k0 + 21].astype(np.float64)
