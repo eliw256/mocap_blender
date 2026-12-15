@@ -590,6 +590,26 @@ Live sk_cost still rises with fps (10: 2.2, 15: 3.6, 30: 7.3) because offline at
 is much cleaner than at 10 fps while a zero-lag solver can't use the extra samples, so
 "equal sk_cost at every fps" isn't reachable by settings alone.
 
+**SAM 3D Body as an anchor.** SAM 3D Body costs ~0.65 s/frame on the RTX 2070 SUPER
+(fp32; `--fp16` currently crashes in a sparse layer), so live it can only run in the
+background on every ~7th frame at 10 fps, each result 0.65 s late (`--sam3d anchor[:DELAY]`
+simulates exactly that). Swapping its body in on those frames made the skeleton jump
+between two estimates (sk_cost 2.7 -> 12.7). So sparse SAM is evidence instead
+(`add_sam_anchors`): it outvotes MediaPipe/RTMW on each limb's depth direction in the 2D
+lift and in the depth-flip Viterbi (which then trusts MediaPipe's own sign less), and
+says which way the torso faces in the pose-flip Viterbi. Without SAM, 18.8% of limbs
+pointing clearly toward/away from the camera have their depth backwards (a 2D check
+can't see this). Live, 30 clips, zero lag:
+
+| | main limbs vs. SAM take | depth backwards | judge (median) |
+|---|---|---|---|
+| no SAM | 18.5 deg | 18.8% | 3.06 (2.26) |
+| SAM anchors (default) | 18.0 deg | 17.5% | 2.79 (2.12) |
+| + calibration (`MOCAP_ANCHOR_CAL=1`) | 17.6 deg | 16.1% | 3.09 (2.56) |
+
+Offline with the same anchor frames on time reaches 13.6% (10.7% calibrated): the 0.65 s
+delay costs most of what SAM could give, so a faster SAM is the lever.
+
 `mocap/stream_tune.py` tunes solver parameters for the live path at zero lag on sk_cost
 (train/validation split by performer). `mocap/sam_lite.py` is a negative result kept as a starting point: a
 per-frame MLP trained to predict SAM 3D Body from the trackers did no better than

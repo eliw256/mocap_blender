@@ -156,6 +156,7 @@ def fix_pose_flips(trk, log=print):
     face = trk["face_px"].astype(np.float64)
     n = len(world)
     per_frame = 30.0 / float(trk.get("fps", 30.0))
+    anchor_fwd = _torso_fwd(trk["anchor_P"].astype(np.float64)) if "anchor_P" in trk else None
     head_f = _head_forward(trk)
     limbs = list(range(11, 33))
     mirror = np.array([1, 1, -1.0])
@@ -212,6 +213,9 @@ def fix_pose_flips(trk, log=print):
                 fwd = normalize(np.cross(lat, up))
                 dot = float(np.dot(normalize(fwd[[0, 1]]), normalize(head_f[f, [0, 1]])))
                 cost += 1.0 * max(0.0, -dot - 0.2)
+            if anchor_fwd is not None and np.isfinite(anchor_fwd[f, 0]):
+                # SAM 3D Body (an anchor frame) says which way the torso faces
+                cost += 3.0 * max(0.0, -float(np.dot(_torso_fwd(mp_to_blender(w)), anchor_fwd[f])))
             U[f, k] = cost * per_frame   # tuned at 30 fps: same weight per second at any fps
 
     # Viterbi over valid frames
@@ -327,6 +331,38 @@ def apply_sam3d(trk, sam, log=print):
     trk["sam_hands"] = hands.astype(np.float32)
     log(f"[solve] SAM 3D Body: full-body 3D on {v.sum()}/{n} frames is the body estimate")
     return trk
+
+
+ANCHOR_W = 5.0          # cost of a depth reading that disagrees with a SAM anchor frame
+ANCHOR_TRUST_MP = 0.1   # with anchors, how much the depth fixer still trusts MediaPipe's own sign
+ANCHOR_CALIBRATE = os.environ.get("MOCAP_ANCHOR_CAL", "0") == "1"   # bone lengths, metres-per-pixel from anchors (more accurate, less clean)
+
+
+def add_sam_anchors(trk, sam, log=print):
+    """Sparse SAM 3D Body (live: one frame now and then, arriving late) as EVIDENCE, not
+    as the body: swapping SAM's 3D in on a few frames makes the skeleton jump between two
+    estimates (measured: worse than no SAM at all). Instead its body on those frames
+    (Blender axes, hip-centred, NaN elsewhere) tells the flip fixers which way the body
+    faces and which way each limb points in depth; continuity carries that forward."""
+    v = np.asarray(sam["valid"], bool)
+    n = len(trk["pose_world"])
+    v = v[:n] if len(v) >= n else np.r_[v, np.zeros(n - len(v), bool)]
+    kp = np.full((n, 70, 3), np.nan)
+    kp[: len(sam["kp3d"])] = sam["kp3d"][:n]
+    w = np.full((n, 33, 3), np.nan)
+    hip = (kp[:, 9] + kp[:, 10]) / 2
+    for si, mi in _SAM2MP.items():
+        w[v, mi] = kp[v, si] - hip[v]
+    trk["anchor_P"] = mp_to_blender(w).astype(np.float32)
+    log(f"[solve] SAM 3D Body anchors on {int(v.sum())}/{n} frames")
+    return trk
+
+
+def _torso_fwd(bb):
+    """Forward direction of a body (Blender axes, (..., 33, 3))."""
+    lat = (bb[..., L_SH, :] - bb[..., R_SH, :]) + (bb[..., L_HIP, :] - bb[..., R_HIP, :])
+    up = (bb[..., L_SH, :] + bb[..., R_SH, :] - bb[..., L_HIP, :] - bb[..., R_HIP, :]) / 2
+    return normalize(np.cross(lat, up))
 
 
 def fuse_wholebody(trk, log=print):
@@ -522,7 +558,7 @@ _END_SEGS = [
 ]
 
 
-def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
+def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None, anchor=None):
     """Weak-perspective lifting (Taylor 2000): rebuild each limb from the 2D image.
 
     MediaPipe's 2D keypoints are far more accurate than its 3D guess (measured: a
@@ -542,6 +578,18 @@ def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
     wl = sum(np.linalg.norm(P[:, a] - P[:, b], axis=1) for a, b in segs)
     pl = sum(np.linalg.norm(q[:, a] - q[:, b], axis=1) for a, b in segs)
     mpp = gauss_smooth(hampel(wl / np.maximum(pl, 1), frames(5, fps), 2.5), 1.0, fps)
+    lengths_a = {}
+    if anchor is not None and ANCHOR_CALIBRATE:
+        # SAM 3D Body's body size is far better than MediaPipe's: rescale metres-per-pixel
+        # by their torso ratio on the anchor frames, and take bone lengths from SAM
+        wa = sum(np.linalg.norm(anchor[:, a] - anchor[:, b], axis=1) for a, b in segs)
+        r = wa / np.maximum(wl, 1e-6)
+        if np.isfinite(r).sum() >= 2:
+            mpp = mpp * float(np.nanmedian(r))
+        for p_, c_, _k in _CHAINS + _END_SEGS:
+            la = np.linalg.norm(anchor[:, c_] - anchor[:, p_], axis=1)
+            if np.isfinite(la).sum() >= 2:
+                lengths_a[(p_, c_)] = float(np.nanmedian(la))
     changed = 0
     # Torso first: a body bending toward the camera looks SHORT in the image (excited.mp4
     # leans in while crouching); its known length says by how much. The hip centre is the
@@ -559,6 +607,9 @@ def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
     sc = l / np.maximum(np.hypot(x, z), 1e-9)
     x, z = x * sc, z * sc
     vote = v[:, 1] + (np.nan_to_num(rtm_z[:, 11] + rtm_z[:, 12] - rtm_z[:, 23] - rtm_z[:, 24]) / 2 if rtm_z is not None else 0)
+    if anchor is not None:                       # SAM 3D Body's torso depth outvotes both
+        a = (anchor[:, L_SH, 1] + anchor[:, R_SH, 1] - anchor[:, L_HIP, 1] - anchor[:, R_HIP, 1]) / 2
+        vote = np.where(np.isfinite(a), a * 10, vote)
     depth = np.sign(vote + 1e-9) * np.sqrt(np.maximum(L * L - l * l, 0))
     v2 = np.stack([x, depth, z], 1)
     w = np.minimum.reduce([conf2d[:, j] for j in (L_SH, R_SH, L_HIP, R_HIP)])[:, None] * 0.8
@@ -570,6 +621,7 @@ def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
         v = P[:, c] - P[:, p]
         Lw = np.linalg.norm(v, axis=1)
         L = float(np.median(Lw[valid])) if valid.any() else float(np.median(Lw))
+        L = lengths_a.get((p, c), L)
         u = q[:, c] - q[:, p]
         x = u[:, 0] * mpp
         z = -u[:, 1] * mpp
@@ -581,6 +633,9 @@ def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
         if rtm_z is not None:
             dz = rtm_z[:, c] - rtm_z[:, p]               # RTMW3D's depth difference (m)
             vote = vote + np.nan_to_num(dz)              # two independent votes
+        if anchor is not None:                           # SAM 3D Body outvotes both
+            a = anchor[:, c, 1] - anchor[:, p, 1]
+            vote = np.where(np.isfinite(a), a * 10, vote)
         depth = np.sign(vote + 1e-9) * np.sqrt(np.maximum(L * L - l * l, 0))
         v2 = np.stack([x, depth, z], 1)
         w = np.minimum(conf2d[:, p], conf2d[:, c])[:, None] * 0.9
@@ -593,7 +648,7 @@ def lift_from_2d(P, px, conf2d, valid, fps, log=print, rtm_z=None):
     return P
 
 
-def fix_depth_flips(P, log=print, fps=30.0):
+def fix_depth_flips(P, log=print, fps=30.0, anchor=None):
     """When a limb points nearly at (or away from) the camera, one image can't tell
     whether the far end is in front of or behind the near end, and MediaPipe flips
     its guess frame to frame (measured: forearms swinging 124 deg in one frame).
@@ -615,6 +670,16 @@ def fix_depth_flips(P, log=print, fps=30.0):
         U = np.zeros((n, 2))
         U[:, 1] = 0.15 + 2.0 * np.abs(v[:, 1]) / L       # flipping a strongly-deep segment is a big claim
         U *= 30.0 / fps            # per-frame evidence was tuned at 30 fps: same weight per SECOND
+        if anchor is not None:
+            U *= ANCHOR_TRUST_MP
+            # SAM 3D Body anchor frames: the reading whose depth disagrees with SAM's (where
+            # SAM sees the segment clearly toward/away from the camera) costs a lot
+            a = anchor[:, c, 1] - anchor[:, p, 1]
+            La = np.linalg.norm(anchor[:, c] - anchor[:, p], axis=1)
+            sure = np.isfinite(a) & (np.abs(np.nan_to_num(a)) > 0.15 * np.nan_to_num(La, nan=1.0))
+            sa = np.sign(np.nan_to_num(a))
+            U[:, 0] += np.where(sure & (np.sign(v[:, 1]) != sa), ANCHOR_W, 0.0)
+            U[:, 1] += np.where(sure & (np.sign(-v[:, 1]) != sa), ANCHOR_W, 0.0)
         D = U[0].copy()
         back = np.zeros((n, 2), int)
         for t in range(1, n):
@@ -683,10 +748,11 @@ def solve_body(trk, fps, log=print):
     sam_v = trk.get("sam_valid")
     if sam_v is None or sam_v.mean() < 0.5:
         P = lift_from_2d(P, trk["pose_px"], joint_confidence(trk["pose_px"], size), valid, fps, log,
-                         rtm_z=trk.get("rtm_z33"))
+                         rtm_z=trk.get("rtm_z33"), anchor=trk.get("anchor_P"))
     # (with SAM 3D Body the limbs already reproject onto the image within a few pixels,
     #  so re-deriving them from 2D would only add the 2D trackers' noise)
-    P = fix_depth_flips(P, log, fps)     # per-limb front/back ambiguity, whole clip
+    anc = trk.get("anchor_P")
+    P = fix_depth_flips(P, log, fps, None if anc is None else anc.astype(np.float64))
     P = hampel(P, frames(3, fps), prm.get("body.hampel_k"))          # delete one-frame glitches first...
     P = gauss_smooth(P, prm.get("body.smooth_hz"), fps)  # ...then smooth (zero-phase, no overshoot)
     P = stabilize_lateral(P, fps)
@@ -1325,7 +1391,9 @@ def solve_arrays(trk: dict, sam: dict | None = None, focal: float = 0.8, log=pri
     from .audio import visemes_for_take
     trk = dict(trk)
     fps = float(trk["fps"])
-    if sam is not None:
+    if sam is not None and np.asarray(sam["valid"], bool).mean() < 0.5:
+        trk = add_sam_anchors(trk, sam, log)       # sparse (live): evidence, not the body
+    elif sam is not None:
         trk = apply_sam3d(trk, sam, log)
     trk = fix_pose_flips(trk, log)
     trk = fuse_wholebody(trk, log)

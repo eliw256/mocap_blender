@@ -150,8 +150,11 @@ class WindowResolve(LiveSolver):
         trk.update(self.static)
         trk["fps"] = np.float64(self.fps)
         sam = None
-        if self.sams[0] is not None:
-            sam = {k: np.stack([f[k] for f in self.sams[s:]]) for k in self.sams[0]}
+        got = [f for f in self.sams[s:] if f is not None]
+        if got:                                  # every frame, or sparse anchors that have arrived
+            blank = {k: (np.zeros_like(v) if k == "valid" else np.full_like(v, np.nan, dtype=np.float64))
+                     for k, v in got[0].items()}
+            sam = {k: np.stack([(f if f is not None else blank)[k] for f in self.sams[s:]]) for k in got[0]}
             sam["size"] = self.static["_sam_size"]
         trk.pop("_sam_size", None)
         out = solve_arrays(trk, sam, log=_quiet, audio=False)
@@ -174,6 +177,11 @@ class WindowResolve(LiveSolver):
             res.append((f, fr))
             self.next_emit += 1
         return res
+
+    def sam_arrive(self, k, sam):
+        """A SAM 3D Body result for frame k, arriving late (it ran in the background)."""
+        if 0 <= k < len(self.sams):
+            self.sams[k] = sam
 
     def push(self, frame, sam):
         self.frames.append(frame)
@@ -247,8 +255,19 @@ def offline_ref(clip, trk, sam):
     return out
 
 
-def replay(solver: LiveSolver, trk, sam, fps):
-    """Push every frame; returns (take dict, per-push seconds, first emitted index)."""
+def anchor_schedule(n, fps, delay_s):
+    """SAM 3D Body in the background, one frame at a time: it starts on the newest frame
+    whenever it is free, and its result arrives delay_s later. Returns {arrival frame:
+    source frame}. On the RTX 2070 SUPER it measured ~0.65 s/frame (fp32), so at 10 fps
+    every 7th frame gets SAM, 7 frames late."""
+    d = max(1, int(np.ceil(delay_s * fps - 1e-9)))
+    return {k + d: k for k in range(0, n, d) if k + d < n}
+
+
+def replay(solver: LiveSolver, trk, sam, fps, anchors=None):
+    """Push every frame; returns (take dict, per-push seconds, first emitted index).
+    anchors: {arrival frame: source frame} for SAM 3D Body results that arrive late
+    (sam then holds SAM for every frame, but the solver only sees the scheduled ones)."""
     n = len(trk["pose_px"])
     pf = per_frame_keys(trk, n)
     static = {k: v for k, v in trk.items() if k not in pf}
@@ -261,8 +280,11 @@ def replay(solver: LiveSolver, trk, sam, fps):
     got, times = {}, []
     for t in range(n):
         fr = {k: trk[k][t] for k in pf}
-        sf = {k: sam[k][t] for k in spf} if sam is not None else None
+        sf = {k: sam[k][t] for k in spf} if (sam is not None and anchors is None) else None
         t0 = time.perf_counter()
+        if anchors is not None and t in anchors:
+            k = anchors[t]
+            solver.sam_arrive(k, {kk: sam[kk][k] for kk in spf})
         for f, o in solver.push(fr, sf):
             got[f] = o
         times.append(time.perf_counter() - t0)
@@ -308,7 +330,15 @@ def vs_ref(a, r):
     ra, rr = a["root"].astype(np.float64), r["root"].astype(np.float64)
     root = np.linalg.norm((ra - ra[0]) - (rr - rr[0]), axis=-1) * 100
     hand = np.abs(_curl(a["hand_shape"].astype(np.float64)) - _curl(r["hand_shape"].astype(np.float64)))
+    # depth direction: where a segment clearly points toward/away from the camera in r
+    # (Blender y = depth), does a point the same way? 2D checks can't see this.
+    deep = np.abs(dr[..., 1]) > 0.3
+    wrong = deep & (np.sign(da[..., 1]) != np.sign(dr[..., 1]))
+    main = [i for i, (_p, _c, k) in enumerate(SEGMENTS) if k in ("upper", "fore", "thigh", "shin")]
     return {"body_deg": float(np.nanmean(body)), "body_deg_p95": float(np.nanpercentile(body, 95)),
+            "limb_deg": float(np.nanmean(body[:, main])),
+            "limb_depth_wrong": float(wrong[:, main].sum() / max(1, deep[:, main].sum())),
+            "depth_wrong": float(wrong.sum() / max(1, deep.sum())),
             "root_cm": float(np.nanmean(root)), "head_deg": float(np.nanmean(head)),
             "face": float(np.nanmean(np.abs(a["face"] - r["face"]))),
             "hand_curl": float(np.nanmean(hand))}
@@ -409,17 +439,27 @@ def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None, base
     ref_full = offline_ref(clip, trk_full, sam_full)
     idx = resample_index(len(trk_full["pose_px"]), fps_src, fps)
     trk = take_slice(trk_full, idx, fps=fps)
-    sam = take_slice(sam_full, idx, n=len(trk_full["pose_px"])) if (sam_full is not None and sam_mode == "oracle") else None
+    use_sam = sam_full is not None and (sam_mode == "oracle" or sam_mode.startswith("anchor"))
+    sam = take_slice(sam_full, idx, n=len(trk_full["pose_px"])) if use_sam else None
+    anchors = None
+    sam_off = sam                       # what offline@fps gets: the same SAM evidence as live
+    if sam is not None and sam_mode.startswith("anchor"):
+        anchors = anchor_schedule(len(idx), fps, float(sam_mode.split(":")[1]) if ":" in sam_mode else 0.65)
+        sam_off = dict(sam)
+        keep = np.zeros(len(idx), bool)
+        keep[list(anchors.values())] = True
+        sam_off["valid"] = np.asarray(sam["valid"], bool) & keep
     ref = take_slice(ref_full, idx, n=len(trk_full["pose_px"]), fps=fps)
 
     if base_defaults:
         params.load({})
-        off = solve_arrays(trk, sam, log=_quiet)
+        off = solve_arrays(trk, sam_off, log=_quiet)
     params.load(prm or {})
     if not base_defaults:
-        off = solve_arrays(trk, sam, log=_quiet)
+        # offline@fps sees what live sees: no SAM unless live has it on every frame
+        off = solve_arrays(trk, sam_off, log=_quiet)
     off.pop("_vis_info", None)
-    live, times, first = replay(solver, trk, sam, fps)
+    live, times, first = replay(solver, trk, sam, fps, anchors)
 
     # score the frames the live solver actually showed
     n = len(idx)
@@ -475,7 +515,10 @@ def fmt_report(results, cfg):
             L.append(f"| **judge cost vs. offline take** (1.00 = same; lower better) | "
                      f"{m(lambda r: r['judge']['offline']['cost']):.2f} | "
                      f"**{m(lambda r: r['judge']['live']['cost']):.2f}** |")
-        for k, lab in (("body_deg", "body bone error vs. offline take (deg)"), ("root_cm", "root travel error (cm)"),
+        for k, lab in (("body_deg", "body bone error vs. offline take (deg)"),
+                       ("depth_wrong", "depth backwards vs. offline take (share of deep segments)"),
+                       ("limb_deg", "main limbs (upper/fore arm, thigh, shin) vs. offline take (deg)"),
+                       ("limb_depth_wrong", "main limbs: depth backwards (share)"), ("root_cm", "root travel error (cm)"),
                        ("head_deg", "head error (deg)"), ("face", "face blendshape error"),
                        ("hand_curl", "finger curl error")):
             L.append(f"| {lab} | {m(lambda r: r['vs_ref']['offline'][k]):.3g} | {m(lambda r: r['vs_ref']['live'][k]):.3g} |")
@@ -514,8 +557,10 @@ def main(argv=None):
     ap.add_argument("--solver", default="window", choices=sorted(SOLVERS))
     ap.add_argument("--window", type=float, default=3.0, help="seconds of history the solver re-solves")
     ap.add_argument("--lag", type=float, default=0.5, help="window solver: commit this far behind live (s)")
-    ap.add_argument("--sam3d", choices=["none", "oracle"], default="none",
-                    help="none: live has no SAM 3D Body (it can't run at 10 fps); oracle: it does, every frame")
+    ap.add_argument("--sam3d", default="none",
+                    help="none: no SAM 3D Body (it can't run at 10 fps); oracle: every frame, on time; "
+                         "anchor[:DELAY]: in the background, one frame at a time, each result DELAY s late "
+                         "(default 0.65, measured on the RTX 2070 SUPER)")
     ap.add_argument("--no-blender", action="store_true", help="skip the judge (no avatar retarget)")
     ap.add_argument("--causal-retarget", type=float, default=3.0,
                     help="retarget live takes from only the last N seconds per frame (0 = whole take, which "
