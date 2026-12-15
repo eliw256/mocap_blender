@@ -257,6 +257,7 @@ def replay(solver: LiveSolver, trk, sam, fps):
         static["_sam_size"] = sam["size"]
         spf = per_frame_keys(sam, n)
     solver.reset(static, fps)
+    solver.skipped = 0
     got, times = {}, []
     for t in range(n):
         fr = {k: trk[k][t] for k in pf}
@@ -270,9 +271,15 @@ def replay(solver: LiveSolver, trk, sam, fps):
     if not got:
         raise RuntimeError("solver emitted nothing")
     first = min(got)
-    missing = [f for f in range(first, n) if f not in got]
-    if missing:
-        raise RuntimeError(f"solver skipped frames {missing[:5]}...")
+    # a frame the solver never emitted is shown as the last one it did (that is what a
+    # viewer sees); delay doesn't matter here, frames are matched by capture time
+    prev = None
+    for f in range(first, n):
+        if f in got:
+            prev = got[f]
+        else:
+            got[f] = prev
+            solver.skipped = getattr(solver, "skipped", 0) + 1
     keys = list(got[first])
     take = {k: np.stack([got[f][k] for f in range(first, n)]) for k in keys}
     take.update(solver.take_static())
@@ -307,6 +314,65 @@ def vs_ref(a, r):
             "hand_curl": float(np.nanmean(hand))}
 
 
+# ------------------------------------------------------------------ skeleton scores
+SK_JITTER = [15, 16, 27, 28, 0]          # wrists, ankles, nose
+SK_W = {"pops": 1.0, "jitter": 0.5}
+
+
+def skeleton_appeal(take):
+    """judge.py's pops and jitter, on the solved skeleton (Blender axes) instead of the
+    avatar's bones. Same formulas, including judge.py's per-frame (not per-second)
+    angular-acceleration dead zone - see pops_fps_note()."""
+    J = take["joints"].astype(np.float64)
+    fps = float(take["fps"])
+    k30 = 30.0 / fps
+    d = _unit(np.stack([J[:, c] - J[:, p] for p, c, _ in SEGMENTS], 1))
+    ang = np.degrees(np.arccos(np.clip((d[1:] * d[:-1]).sum(-1), -1, 1))) / k30
+    pop = np.maximum(np.abs(np.diff(ang, axis=0)) - 6.0, 0)
+    acc = np.linalg.norm(np.diff(J[:, SK_JITTER], 2, axis=0), axis=-1) / (k30 ** 2)
+    hf = acc - np.minimum(acc, np.median(acc, axis=0))
+    return {"pops": float(pop.sum(1).mean()) * fps / 30, "jitter": float(hf.mean()) * 30}
+
+
+def sk_cost(take, base, trk):
+    """sk_cost: how clean the motion is, as a ratio to `base` (the offline solve of the
+    same frames). pops + 0.5 x jitter on the skeleton, plus judge.py's fidelity
+    penalties; base against itself reads exactly 1.00. Lower is better."""
+    def metrics(t):
+        m = {**skeleton_appeal(t), **judge.fidelity_metrics(t, trk)}
+        hz = t["root"][:, 2].astype(np.float64)              # hips' height = root's vertical travel
+        w = max(1, int(1.5 * float(t["fps"])))
+        lvl = np.array([np.median(hz[max(0, i - w):i + w]) for i in range(len(hz))])
+        rise = np.sort(hz - lvl)[::-1]
+        m["jump_height"] = float(rise[:max(1, len(rise) // 50)].mean())
+        return m
+    m, b = metrics(take), metrics(base)
+    terms = {k: w * m[k] / max(b[k], judge.FLOORS[k]) for k, w in SK_W.items()}
+    norm = sum(w * b[k] / max(b[k], judge.FLOORS[k]) for k, w in SK_W.items())   # base vs itself
+    for k, tol in judge.FID_TOL.items():
+        if k in m and k in b:
+            if k == "fid_motion":
+                kept, kept0 = 1 - m[k], max(1 - b[k], judge.FLOORS[k])
+                loss = (kept0 - kept) / kept0
+            elif k == "jump_height":
+                loss = (b[k] - m[k]) / max(b[k], judge.FLOORS[k])
+            else:
+                loss = m[k] / max(b[k], judge.FLOORS[k]) - 1
+            terms[k] = judge.FID_PENALTY * max(0.0, loss - tol)
+    return float(sum(terms.values()) / norm), {k: v / norm for k, v in terms.items()}, m
+
+
+def dev(take, base):
+    """dev: how far the pose shape drifts from `base`, frame by frame: the mean 3D angle
+    between live and offline directions over the 18 limb segments. Frames are matched
+    by capture time, so pure delay doesn't count; a skipped frame (held) does."""
+    a, r = take["joints"].astype(np.float64), base["joints"].astype(np.float64)
+    da = _unit(np.stack([a[:, c] - a[:, p] for p, c, _ in SEGMENTS], 1))
+    dr = _unit(np.stack([r[:, c] - r[:, p] for p, c, _ in SEGMENTS], 1))
+    per = np.degrees(np.arccos(np.clip((da * dr).sum(-1), -1, 1))).mean(1)
+    return {"mean": float(np.mean(per)), "p95": float(np.percentile(per, 95))}
+
+
 def blender_motion(take, work, tag):
     from .devices import blender_exe
     tp, mp = os.path.join(work, f"{tag}.take.npz"), os.path.join(work, f"{tag}.motion.npz")
@@ -330,7 +396,9 @@ def judge_costs(takes, trk, work, clip, workers):
     return out
 
 
-def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None):
+def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None, base_defaults=False):
+    """base_defaults: score sk_cost/dev against the offline solve with DEFAULT parameters
+    (for tuning, so candidates are compared with a fixed yardstick, not with themselves)."""
     trk_full, sam_full = load_clip(clip)
     fps_src = float(trk_full["fps"])
     ref_full = offline_ref(clip, trk_full, sam_full)
@@ -339,8 +407,12 @@ def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None):
     sam = take_slice(sam_full, idx, n=len(trk_full["pose_px"])) if (sam_full is not None and sam_mode == "oracle") else None
     ref = take_slice(ref_full, idx, n=len(trk_full["pose_px"]), fps=fps)
 
+    if base_defaults:
+        params.load({})
+        off = solve_arrays(trk, sam, log=_quiet)
     params.load(prm or {})
-    off = solve_arrays(trk, sam, log=_quiet)
+    if not base_defaults:
+        off = solve_arrays(trk, sam, log=_quiet)
     off.pop("_vis_info", None)
     live, times, first = replay(solver, trk, sam, fps)
 
@@ -359,6 +431,13 @@ def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None):
            "vs_ref": {"offline": vs_ref(off_c, ref_c), "live": vs_ref(live, ref_c)},
            "fidelity": {k: judge.fidelity_metrics(t, trk_c) for k, t in
                         (("ref", ref_c), ("offline", off_c), ("live", live))}}
+    c_live, t_live, _ = sk_cost(live, off_c, trk_c)
+    c_self, _, _ = sk_cost(off_c, off_c, trk_c)
+    if abs(c_self - 1.0) > 1e-9 or dev(off_c, off_c)["mean"] > 1e-6:
+        raise RuntimeError(f"sk self-check failed: {c_self} / {dev(off_c, off_c)['mean']}")
+    res["sk"] = {"cost": c_live, "terms": t_live, "self_check": c_self,
+                 "dev": dev(live, off_c), "dev_self": dev(off_c, off_c)["mean"],
+                 "skipped": int(getattr(solver, "skipped", 0))}
     res["delay_ms_p95"] = res["lag_s"] * 1e3 + res["compute_ms"]["p95"]
     res["realtime"] = res["compute_ms"]["p95"] < 1000.0 / fps
     if blender:
@@ -381,6 +460,10 @@ def fmt_report(results, cfg):
         L += [f"## {fps:g} fps (budget {1000 / fps:.0f} ms/frame)", ""]
         L.append("| | offline @ fps | live |")
         L.append("|---|---|---|")
+        L.append(f"| **sk_cost** vs. offline solve of the same frames (skeleton; 1.00 = same) | "
+                 f"{m(lambda r: r['sk']['self_check']):.2f} (self-check) | **{m(lambda r: r['sk']['cost']):.2f}** |")
+        L.append(f"| **dev**: pose drift from offline, mean / p95 (deg) | {m(lambda r: r['sk']['dev_self']):.1f} (self-check) | "
+                 f"**{m(lambda r: r['sk']['dev']['mean']):.1f}** / {m(lambda r: r['sk']['dev']['p95']):.1f} |")
         if all("judge" in r for r in rs):
             L.append(f"| **judge cost vs. offline take** (1.00 = same; lower better) | "
                      f"{m(lambda r: r['judge']['offline']['cost']):.2f} | "
@@ -404,10 +487,12 @@ def fmt_report(results, cfg):
                   f"= **{m(lambda r: r['delay_ms_p95']):.0f} ms behind live** (p95). "
                   f"Real time on {sum(r['realtime'] for r in rs)}/{len(rs)} clips. "
                   f"Warm-up {rs[0]['warmup_s']:.1f} s.", ""]
-        L += ["| clip | judge live | judge offline@fps | body deg | root cm | p95 ms |", "|---|---|---|---|---|---|"]
-        for r in sorted(rs, key=lambda r: -r.get("judge", {}).get("live", {}).get("cost", 0)):
+        L += ["| clip | sk_cost | dev mean / p95 | judge live | judge offline@fps | body deg | root cm | p95 ms |",
+              "|---|---|---|---|---|---|---|---|"]
+        for r in sorted(rs, key=lambda r: -r["sk"]["cost"]):
             j = r.get("judge")
-            L.append(f"| {r['clip']} | {j['live']['cost']:.2f} | {j['offline']['cost']:.2f} | " if j else f"| {r['clip']} | – | – | ")
+            L.append(f"| {r['clip']} | {r['sk']['cost']:.2f} | {r['sk']['dev']['mean']:.1f} / {r['sk']['dev']['p95']:.1f} | ")
+            L[-1] += f"{j['live']['cost']:.2f} | {j['offline']['cost']:.2f} | " if j else "– | – | "
             L[-1] += f"{r['vs_ref']['live']['body_deg']:.1f} | {r['vs_ref']['live']['root_cm']:.1f} | {r['compute_ms']['p95']:.0f} |"
         L.append("")
     L += ["Tracking cost (MediaPipe/RTMW/SAM 3D Body) is not included: tracks are cached. "

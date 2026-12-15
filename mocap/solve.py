@@ -827,10 +827,8 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
             # when small in the image, can be mostly depth noise around a tiny palm (seen
             # live: fingertips 8 palms out, aist2_JS_sBM_c04)
             reach = np.linalg.norm(lc[:, [4, 8, 12, 16, 20]], axis=-1).max(1) / pl
-            # (no-SAM path only for now: on the SAM path it also changes today's offline
-            # takes, which are the yardstick the live work is measured against)
             return (lc[:, 4, 0] / pl > -0.05) & (palm_sign_ * lc[:, [8, 12, 16, 20], 2].mean(1) / pl > -0.12) \
-                & ((reach < 3.0) | (trk.get("sam_valid") is not None))
+                & (reach < 3.0)
         if have_rtm:
             k0 = 91 if side == 0 else 112
             hr = rtm[:, k0:k0 + 21].astype(np.float64)

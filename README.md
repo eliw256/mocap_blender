@@ -537,8 +537,7 @@ on the RTX 2070 SUPER box:
 
 What it said: losing SAM 3D Body was most of the gap. Chasing that gap found the
 no-SAM solver path, not the trackers, was losing the quality (measured 2D fidelity:
-MediaPipe's raw 3D 16 deg, after the solver 15 deg, SAM 3D Body 8 deg). Three fixes, all on
-the no-SAM path only (the SAM path, and so the offline takes, are unchanged bit for bit):
+MediaPipe's raw 3D 16 deg, after the solver 15 deg, SAM 3D Body 8 deg). Three fixes (the first two only on the no-SAM path):
 
 - `lift_from_2d` now also rebuilds the end segments (hand points, thumbs, heels, toes)
   from 2D. MediaPipe's 3D was 19-51 deg off there. Fidelity 15.2 -> 6.2 deg.
@@ -546,7 +545,8 @@ the no-SAM path only (the SAM path, and so the offline takes, are unchanged bit 
   body around: without SAM, MediaPipe's and RTMW3D's own depths say which way the head
   faces. aist2_PO_sFM_c05 had every frame left/right swapped.
 - RTMW hand fills whose fingertips reach 3+ palm lengths are rejected (depth noise
-  around a tiny palm; seen live with fingertips 8 palms out).
+  around a tiny palm; seen live with fingertips 8 palms out). This one is on the SAM
+  path too: the offline takes had 152 such hand-frames, now 0.
 
 Live without SAM 3D Body, judge vs. offline take (30 clips, 10 fps): **15.1 -> 2.68** at
 0.5 s lag (median 2.03; offline at 10 fps: 2.39). With a 100 ms total delay target the
@@ -556,8 +556,23 @@ smoothing trails the tracking, which the fidelity terms see). Note that the judg
 retargets in Blender, whose foot lock and face-contact plan look at the whole take:
 live scores are flattered until the retarget has a causal mode too.
 
-`mocap/stream_tune.py` tunes solver parameters for the live path (train/validation split
-by performer). `mocap/sam_lite.py` is a negative result kept as a starting point: a
+Two skeleton scores (before Blender, so the retarget's look-ahead can't flatter them),
+against the offline solve of the same frames; the offline self-check reads exactly 1.00
+and 0 deg:
+
+- **sk_cost**: how clean the motion is, as a ratio to offline: pops (angle jumps over
+  a 6 deg dead zone across the 18 limb segments) + 0.5 x jitter (wrists, ankles, nose) +
+  judge.py's fidelity penalties. judge.py's formula on the skeleton.
+- **dev**: how far the pose shape drifts from offline: the mean 3D angle between live and
+  offline directions over the 18 segments, per frame (mean and p95). Delay doesn't count
+  (frames are matched by capture time); a skipped frame does (it shows the last pose).
+
+Pops' frame-to-frame step is per frame, not per second, so raw pops can't be compared
+across frame rates: on the same motion, 6.8% of segment-frames cross the dead zone at
+30 fps, 16.9% at 10 fps. Compare each rate with offline at the same rate.
+
+`mocap/stream_tune.py` tunes solver parameters for the live path at zero lag on sk_cost
+(train/validation split by performer). `mocap/sam_lite.py` is a negative result kept as a starting point: a
 per-frame MLP trained to predict SAM 3D Body from the trackers did no better than
 MediaPipe's own 3D (18 deg vs. 18 deg limb error, cross-validated by performer).
 
