@@ -373,21 +373,25 @@ def dev(take, base):
     return {"mean": float(np.mean(per)), "p95": float(np.percentile(per, 95))}
 
 
-def blender_motion(take, work, tag):
+def blender_motion(take, work, tag, causal=0.0):
     from .devices import blender_exe
     tp, mp = os.path.join(work, f"{tag}.take.npz"), os.path.join(work, f"{tag}.motion.npz")
     np.savez_compressed(tp, **{k: v for k, v in take.items() if not k.startswith("_")})
     p = subprocess.run([blender_exe(), "-b", BLEND, "--python", ADDON, "--", "apply", "--take", tp,
-                        "--profile", PROFILE, "--export", mp], capture_output=True, text=True, cwd=ROOT)
+                        "--profile", PROFILE, "--export", mp, "--causal-window", str(causal)],
+                       capture_output=True, text=True, cwd=ROOT)
     if p.returncode != 0 or not os.path.exists(mp):
         raise RuntimeError(f"Blender failed on {tag}:\n{(p.stdout + p.stderr)[-1500:]}")
     return dict(np.load(mp))
 
 
-def judge_costs(takes, trk, work, clip, workers):
-    """Judge every take on the avatar; cost relative to takes['ref'] (1.0 = offline)."""
+def judge_costs(takes, trk, work, clip, workers, causal=None):
+    """Judge every take on the avatar; cost relative to takes['ref'] (1.0 = offline).
+    causal: {name: seconds} of takes retargeted causally (live: only the past)."""
+    causal = causal or {}
     with cf.ThreadPoolExecutor(workers) as ex:
-        mo = dict(zip(takes, ex.map(lambda kv: blender_motion(kv[1], work, f"{clip}_{kv[0]}"), takes.items())))
+        mo = dict(zip(takes, ex.map(lambda kv: blender_motion(kv[1], work, f"{clip}_{kv[0]}", causal.get(kv[0], 0.0)),
+                                    takes.items())))
     mets = {k: judge.clip_metrics(t, trk, mo[k])[0] for k, t in takes.items()}
     out = {}
     for k, m in mets.items():
@@ -396,7 +400,8 @@ def judge_costs(takes, trk, work, clip, workers):
     return out
 
 
-def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None, base_defaults=False):
+def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None, base_defaults=False,
+             causal_retarget=3.0):
     """base_defaults: score sk_cost/dev against the offline solve with DEFAULT parameters
     (for tuning, so candidates are compared with a fixed yardstick, not with themselves)."""
     trk_full, sam_full = load_clip(clip)
@@ -442,7 +447,8 @@ def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None, base
     res["realtime"] = res["compute_ms"]["p95"] < 1000.0 / fps
     if blender:
         res["judge"] = judge_costs({"ref": ref_c, "offline": off_c, "live": live}, trk_c,
-                                   work, f"{clip}_{fps:g}", workers)
+                                   work, f"{clip}_{fps:g}", workers, {"live": causal_retarget})
+        res["causal_retarget_s"] = causal_retarget
     return res
 
 
@@ -450,7 +456,8 @@ def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None, base
 def fmt_report(results, cfg):
     L = [f"# Stream replay: {cfg['name']}", "",
          f"{cfg['when']} · solver: **{cfg['solver']}** · SAM 3D Body: {cfg['sam3d']} · "
-         f"{len({r['clip'] for r in results})} clips"
+         f"{len({r['clip'] for r in results})} clips · live retarget: "
+         + (f"causal ({cfg.get('causal_retarget'):g} s)" if cfg.get("causal_retarget") else "whole take (looks ahead)")
          + (f" · params: `{cfg['params']}`" if cfg.get("params") else ""), ""]
     if cfg.get("note"):
         L += [f"*{cfg['note']}.*", ""]
@@ -510,6 +517,9 @@ def main(argv=None):
     ap.add_argument("--sam3d", choices=["none", "oracle"], default="none",
                     help="none: live has no SAM 3D Body (it can't run at 10 fps); oracle: it does, every frame")
     ap.add_argument("--no-blender", action="store_true", help="skip the judge (no avatar retarget)")
+    ap.add_argument("--causal-retarget", type=float, default=3.0,
+                    help="retarget live takes from only the last N seconds per frame (0 = whole take, which "
+                         "looks ahead and flatters live)")
     ap.add_argument("--name", help="results folder under reviews/stream/ (default: timestamp)")
     ap.add_argument("--workers", type=int, default=3, help="parallel Blender jobs per clip")
     ap.add_argument("--jobs", type=int, default=1,
@@ -525,10 +535,11 @@ def main(argv=None):
     solver = SOLVERS[a.solver](window=a.window, lag=a.lag)
     cfg = {"name": name, "when": f"{dt.datetime.now():%Y-%m-%d %H:%M}", "solver": solver.describe(),
            "sam3d": a.sam3d, "fps": a.fps, "clips": clips, "argv": sys.argv[1:],
-           "params": a.params}
+           "params": a.params, "causal_retarget": a.causal_retarget}
     results = []
     jobs = [(clip, fps) for clip in clips for fps in a.fps]
-    run = lambda cf_: run_clip(cf_[0], cf_[1], solver, a.sam3d, not a.no_blender, work, a.workers, a.params)
+    run = lambda cf_: run_clip(cf_[0], cf_[1], solver, a.sam3d, not a.no_blender, work, a.workers, a.params,
+                               False, a.causal_retarget)
 
     def done(cf_, r, t0):
         results.append(r)
@@ -543,7 +554,8 @@ def main(argv=None):
         cfg["note"] = f"{a.jobs} clips in parallel: compute times are not trustworthy"
         t0 = time.time()
         with cf.ProcessPoolExecutor(a.jobs) as ex:
-            futs = {ex.submit(run_clip, c, f, solver, a.sam3d, not a.no_blender, work, a.workers, a.params): (c, f)
+            futs = {ex.submit(run_clip, c, f, solver, a.sam3d, not a.no_blender, work, a.workers, a.params,
+                              False, a.causal_retarget): (c, f)
                     for c, f in jobs}
             for fu in cf.as_completed(futs):
                 try:

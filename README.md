@@ -552,9 +552,17 @@ Live without SAM 3D Body, judge vs. offline take (30 clips, 10 fps): **15.1 -> 2
 0.5 s lag (median 2.03; offline at 10 fps: 2.39). With a 100 ms total delay target the
 solver can't wait at all: at zero lag (`--solver causal`, `--lag 0`) it is **4.41**,
 mostly foot slide. Smoothing or spike-gating the zero-lag output made it worse (any
-smoothing trails the tracking, which the fidelity terms see). Note that the judge
-retargets in Blender, whose foot lock and face-contact plan look at the whole take:
-live scores are flattered until the retarget has a causal mode too.
+smoothing trails the tracking, which the fidelity terms see).
+
+The judge retargets in Blender, and the retarget looks at the whole take (foot lock pins
+each plant at its mean, ground and root are smoothed over the clip, the hand-to-face plan
+too). `apply --causal-window 3` retargets each frame from only the 3 s before it, and the
+harness now uses it for live takes (`--causal-retarget 0` for the old behaviour). It did
+not flatter live after all: with it the zero-lag judge cost is **3.33** (median 2.15)
+instead of 4.40, because live root travel drifts (it is built from per-frame steps) and
+one floor and root path fitted to the whole drifting take put the feet in the wrong
+place; windows adapt to the drift (planted foot-frames 5.7% -> 8.2%, offline 11.7%;
+slide while planted 67 -> 48 cm/s, offline 26).
 
 Two skeleton scores (before Blender, so the retarget's look-ahead can't flatter them),
 against the offline solve of the same frames; the offline self-check reads exactly 1.00

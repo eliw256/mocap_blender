@@ -1367,7 +1367,52 @@ def attach_accessories(arm, prof, log=print):
 
 
 # ============================================================================ top level
-def apply_take(take_path, profile, frame0=1, log=print):
+_TAKE_STATIC = {"fps", "n", "face_names", "viseme_names", "contact_names", "camera_pitch_deg",
+                "human_leg_len", "video", "solver_params"}
+
+
+def _take_rows(take, idx):
+    """The take restricted to frames idx (per-frame arrays sliced, per-clip fields kept)."""
+    n = int(take["n"])
+    out = {}
+    for k, v in take.items():
+        a = np.asarray(v)
+        out[k] = a[idx] if (k not in _TAKE_STATIC and a.ndim >= 1 and len(a) == n) else v
+    out["n"] = len(idx)
+    return out
+
+
+def retarget_causal(rig, take, prof, window_s=3.0, min_frames=8, log=print):
+    """retarget(), but every frame sees only the past: for frame t the whole retarget
+    (foot lock, ground and root smoothing, the hand-to-face plan, final rotation
+    smoothing) runs on the last `window_s` seconds ending at t, and only frame t is kept.
+    This is what a live retarget at zero lag can do with today's logic; the stream
+    harness uses it so live scores aren't flattered by a retarget that looks ahead.
+    Early frames are padded with copies of frame 0 (the past), never with later frames."""
+    n = int(take["n"])
+    fps = float(take["fps"])
+    W = max(min_frames, int(round(window_s * fps)))
+    local_out, loc_out = {}, np.zeros((n, 3))
+    quiet = lambda *a, **k: None
+    for t in range(n):
+        idx = np.arange(max(0, t - W + 1), t + 1)
+        if len(idx) < min_frames:
+            idx = np.r_[np.zeros(min_frames - len(idx), int), idx]
+        local, loc = retarget(rig, _take_rows(take, idx), prof, quiet)
+        for b, arr in local.items():
+            q = np.asarray(arr[-1], float)
+            prev = local_out.setdefault(b, np.zeros((n, 4)))
+            if t and np.dot(prev[t - 1], q) < 0:          # one hemisphere across windows
+                q = -q
+            prev[t] = q
+        loc_out[t] = loc[-1]
+        for pb in rig.arm.pose.bones:                      # each window starts from the rest pose
+            pb.matrix_basis = Matrix.Identity(4)
+    log(f"[retarget] causal: {n} frames, each from the {W / fps:.1f} s before it")
+    return local_out, loc_out
+
+
+def apply_take(take_path, profile, frame0=1, log=print, causal_window=0.0):
     take = dict(np.load(take_path, allow_pickle=False))
     arm = bpy.data.objects.get(profile.get("armature") or "") or find_armature()
     rig = Rig(arm, profile)
@@ -1380,7 +1425,10 @@ def apply_take(take_path, profile, frame0=1, log=print):
         pb.matrix_basis = Matrix.Identity(4)
     import time
     t0 = time.time()
-    local, loc = retarget(rig, take, profile, log)
+    if causal_window > 0:
+        local, loc = retarget_causal(rig, take, profile, causal_window, log=log)
+    else:
+        local, loc = retarget(rig, take, profile, log)
     face_obj = bpy.data.objects.get(profile.get("face_mesh") or "")
     shapes = face_curves(take, profile, face_obj, log) if face_obj else {}
     name = os.path.basename(take_path).split(".")[0]
@@ -1655,6 +1703,8 @@ def _cli(argv):
     a.add_argument("--preview-shot", default="body", choices=["body", "face"])
     a.add_argument("--frame-start", type=int, default=1)
     a.add_argument("--export", help="write evaluated avatar motion (.npz) for the tuner")
+    a.add_argument("--causal-window", type=float, default=0.0,
+                   help="retarget each frame from only the last N seconds (live, zero lag); 0 = whole take")
     pr = sub.add_parser("profile")
     pr.add_argument("--out", required=True)
     sub.add_parser("report")
@@ -1670,7 +1720,7 @@ def _cli(argv):
               f"{len(prof['shape_keys'])} shape keys, attach={len(prof['attach'])}")
         return
     prof = load_profile(args.profile) if args.profile else auto_profile()
-    arm = apply_take(args.take, prof, args.frame_start)
+    arm = apply_take(args.take, prof, args.frame_start, causal_window=args.causal_window)
     if args.export:
         export_motion(arm, prof, os.path.abspath(args.export))
     if args.save:
