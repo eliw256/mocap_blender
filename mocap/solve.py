@@ -250,6 +250,7 @@ _RTM2MP = {0: 0, 1: 2, 2: 5, 3: 7, 4: 8, 5: 11, 6: 12, 7: 13, 8: 14, 9: 15, 10: 
            13: 25, 14: 26, 15: 27, 16: 28, 17: 31, 19: 29, 20: 32, 22: 30,
            91 + 17: 17, 91 + 5: 19, 91 + 2: 21, 112 + 17: 18, 112 + 5: 20, 112 + 2: 22}
 _RTM_LR = [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16), (17, 20), (18, 21), (19, 22)]
+RTM_BODY_N = 23                     # COCO-WholeBody body (0-16) + feet (17-22)
 
 
 # SAM 3D Body (MHR-70 keypoints) -> MediaPipe pose index
@@ -384,6 +385,14 @@ def fuse_wholebody(trk, log=print):
     px = trk["pose_px"].astype(np.float64).copy()
     rtm = trk["rtm"].astype(np.float64).copy()
     n = len(px)
+    # RTMW's scores live in 0..1; a body score above that marks a failed frame. On the 30
+    # clips 2.6% of frames have one, and their joints scored > 1 sit 31-75 px (median) from
+    # MediaPipe against 6 px for scores of 0.6-1. On phone.mp4 such frames put an ankle at
+    # torso height and moved the hips and elbows 60-140 px for one frame, which dropped the
+    # live avatar 29 cm. On those frames MediaPipe stands alone (the hands are separate).
+    with np.errstate(invalid="ignore"):
+        failed = np.nanmax(np.where(np.isnan(rtm[:, :RTM_BODY_N, 3]), -1, rtm[:, :RTM_BODY_N, 3]), axis=1) > 1.0
+    rtm[failed, :RTM_BODY_N] = np.nan
     # RTMW can swap sides too: align its labels with MediaPipe's (already
     # flip-corrected over the whole clip) wherever swapping fits better.
     keep = np.zeros(n)

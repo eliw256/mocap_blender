@@ -150,6 +150,7 @@ class IncrementalSolver(LiveSolver):
         self.lengths = None
         self.last_root = None
         self.prev_root_row = None
+        self.prev_conf2d = None              # last frame's raw per-joint confidence (leg onsets)
         self._static_out = {}
         for k in [k for k in self.__dict__ if k.startswith(("h0_", "h1_"))]:
             del self.__dict__[k]             # per-hand state (wrist calibration, held reading)
@@ -288,6 +289,7 @@ class IncrementalSolver(LiveSolver):
         if P is None:
             P = self.last_P.copy() if self.last_P is not None else np.zeros((33, 3))
         conf2d = S.joint_confidence(px[None], self.size)[0] if valid else np.zeros(33)
+        conf2d = self._confirm_leg_onsets(conf2d)
         P = self._lift(P, px, conf2d, rtm_z) if valid else P
         P = self._depth_flips(P) if valid else P
         self.last_P = P.copy()
@@ -333,6 +335,25 @@ class IncrementalSolver(LiveSolver):
         for j in (S.L_SH, S.R_SH, S.L_HIP, S.R_HIP, S.NOSE, S.L_EAR, S.R_EAR):
             tw[j] = conf[j]
         return out, tw, conf
+
+    LEG_ONSET_JOINTS = (S.L_KNEE, S.R_KNEE, S.L_ANK, S.R_ANK, S.L_HEEL, S.R_HEEL, S.L_TOE, S.R_TOE)
+
+    def _confirm_leg_onsets(self, conf2d):
+        """A leg joint that was unseen counts as seen only from its second frame in a row.
+        Unseen feet (below the frame, under a desk) get one-frame hallucinations from the
+        backup tracker: on phone.mp4 RTMW put an ankle at torso height with a high score,
+        won the fusion, and grounding dropped the avatar's hips 29 cm for that frame.
+        On the 30 clips at 10 fps, 43 of 89 leg-joint onsets last exactly one frame
+        (elbows: 3 of 59). Offline smoothing looks ahead and removes them; live can't, so
+        a real leg coming into view is shown one frame (100 ms) later instead."""
+        prev, self.prev_conf2d = self.prev_conf2d, conf2d.copy()
+        if prev is None:
+            return conf2d
+        out = conf2d.copy()
+        for j in self.LEG_ONSET_JOINTS:
+            if prev[j] <= 0.5 < conf2d[j]:
+                out[j] = prev[j]
+        return out
 
     def _lengths(self, Pt, ct):
         segs = S.SEGMENTS
@@ -413,7 +434,7 @@ class IncrementalSolver(LiveSolver):
             else:
                 D0, d0 = prev
                 ang = np.arccos(np.clip(d0 @ d.T, -1, 1))
-                D = (D0[:, None] + ang * 3.0).min(0) + U
+                D = (D0[:, None] + ang * 3.0 * prm.get("live.flip_switch")).min(0) + U
             D = D - D.min()
             self.dflip[(p, c)] = (D, d)
             if D.argmin() == 1:
