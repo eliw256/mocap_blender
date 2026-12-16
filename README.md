@@ -682,6 +682,20 @@ on its own thread, one frame behind the tracker; `--no-pipeline` for the old way
 Viewport on `dance`: capture->solved 141 -> **96 ms** p50 (p95 205 -> 162), every
 frame processed, drops 8% -> 1%.
 
+**Incremental solver** (`mocap/incremental.py`, `--solver incremental`). Instead of
+re-solving 3 s every frame, it keeps running state and does each frame's work once:
+forward Viterbis for the pose and depth flips, fusion / 2D lift / bone directions /
+hands on the new frame only, running bone lengths and camera tilt, and the same
+smoothing filters as single calls on the recent history (so the newest frame comes
+out as the window solver's newest frame would; things the window solver computes for
+past frames with later frames in view - "was this limb seen", root depth, floor and
+contacts - are recomputed from the current history the same way). Face, head and
+contacts still run the offline stage code on the last 1.5 s.
+30 clips, 10 fps, zero lag, vs. the window solver: judge 3.25 vs 3.06 mean (median
+2.20 vs 2.26), sk_cost median 1.81 vs 1.96, dev 7.1 vs 7.0 deg, main limbs vs SAM 18.6
+vs 18.5 deg; ~0.6x the time per frame (about 16-18 ms vs 28 on a quiet machine). The
+mean judge is held up by a few clips (aist2_BR_sBM_c01 foot slide, expressions hands).
+
 **Live viewport** (`python -m mocap.live`, then open http://localhost:8770): webcam 0 at
 10 fps (or `--video FILE --loop` played as a camera) -> trackers -> the zero-lag causal
 solver, always on the newest frame (frames that arrive while it is busy are dropped and

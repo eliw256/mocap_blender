@@ -560,7 +560,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="mocap.stream", description=__doc__.split("\n")[0])
     ap.add_argument("clips", nargs="*", help="clip names in takes/ (default: all with a .track.npz)")
     ap.add_argument("--fps", type=float, nargs="+", default=[10.0])
-    ap.add_argument("--solver", default="window", choices=sorted(SOLVERS))
+    ap.add_argument("--solver", default="window", choices=sorted(SOLVERS) + ["incremental"])
     ap.add_argument("--window", type=float, default=3.0, help="seconds of history the solver re-solves")
     ap.add_argument("--lag", type=float, default=0.5, help="window solver: commit this far behind live (s)")
     ap.add_argument("--sam3d", default="none",
@@ -583,6 +583,9 @@ def main(argv=None):
     out_dir = os.path.join(ROOT, "reviews", "stream", name)
     work = os.path.join(out_dir, "work")
     os.makedirs(work, exist_ok=True)
+    if a.solver == "incremental":                # imported here: incremental.py imports this module
+        from .incremental import IncrementalSolver
+        SOLVERS["incremental"] = IncrementalSolver
     solver = SOLVERS[a.solver](window=a.window, lag=a.lag)
     cfg = {"name": name, "when": f"{dt.datetime.now():%Y-%m-%d %H:%M}", "solver": solver.describe(),
            "sam3d": a.sam3d, "fps": a.fps, "clips": clips, "argv": sys.argv[1:],
