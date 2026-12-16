@@ -1582,6 +1582,9 @@ class MOCAP_Props(bpy.types.PropertyGroup):
     tool_dir: bpy.props.StringProperty(name="Mocap folder", subtype="DIR_PATH",
                                        description="Folder containing the mocap package and .venv")
     frame_start: bpy.props.IntProperty(name="Start frame", default=1)
+    live_url: bpy.props.StringProperty(name="Live server", default="http://127.0.0.1:8770",
+                                       description="A running `python -m mocap.live` (its viewport page's address)")
+    live_status: bpy.props.StringProperty(name="Live status", default="")
 
 
 class MOCAP_OT_apply(bpy.types.Operator):
@@ -1654,10 +1657,154 @@ class MOCAP_PT_panel(bpy.types.Panel):
         col.prop(p, "profile")
         col.operator("mocap.make_profile", icon="ARMATURE_DATA")
         col.prop(p, "frame_start")
+        col.separator()
+        col.label(text="Live")
+        col.prop(p, "live_url")
+        if _LIVE["link"] is None:
+            col.operator("mocap.live_start", icon="PLAY")
+        else:
+            col.operator("mocap.live_stop", icon="PAUSE")
+        if p.live_status:
+            col.label(text=p.live_status)
         col.operator("mocap.apply_take", icon="PLAY")
 
 
-CLASSES = (MOCAP_Props, MOCAP_OT_apply, MOCAP_OT_profile, MOCAP_OT_process_video, MOCAP_PT_panel)
+# ============================================================================ live link
+class LiveLink:
+    """Follow a running `python -m mocap.live` server and pose the avatar live.
+
+    Each tick fetches the last ~3 s of solved frames (/window.npz) when there is a new
+    one, runs the same retarget as `apply --causal-window` (foot lock, ground, root,
+    hand-to-face plan, all from the past only) and poses the bones of the newest frame
+    directly: no keyframes. The armature's (and face's) action is set aside while live
+    and restored by stop(). Each shown frame is reported back (/avatar) so the viewport
+    page and agents can see how far behind the avatar is."""
+
+    def __init__(self, url, prof, log=print):
+        self.url, self.prof, self.log = url.rstrip("/"), prof, log
+        self.arm = bpy.data.objects.get(prof.get("armature") or "") or find_armature()
+        self.rig = Rig(self.arm, prof)
+        self.face_obj = bpy.data.objects.get(prof.get("face_mesh") or "")
+        attach_accessories(self.arm, prof, lambda *a, **k: None)   # ears/hair/tail follow the rig
+        self.last, self.ms, self.error, self.shown = -1, None, None, 0
+        self.saved = []
+        for idb in (self.arm, getattr(getattr(self.face_obj, "data", None), "shape_keys", None)):
+            ad = getattr(idb, "animation_data", None) if idb is not None else None
+            if ad is not None and ad.action is not None:
+                self.saved.append((ad, ad.action))
+                ad.action = None
+
+    def _get(self, path, timeout=0.3):
+        import urllib.request
+        return urllib.request.urlopen(self.url + path, timeout=timeout)
+
+    def tick(self):
+        """Show the newest solved frame if there is one. Returns True if it did."""
+        import io as _io
+        import time as _time
+        try:
+            r = self._get(f"/window.npz?after={self.last}")
+            if r.status == 204:
+                return False
+            take = dict(np.load(_io.BytesIO(r.read()), allow_pickle=False))
+        except Exception as e:                 # server not up yet / restarted: keep trying
+            self.error = f"{type(e).__name__}: {e}"
+            return False
+        self.error = None
+        t0 = _time.perf_counter()
+        n, min_frames = int(take["n"]), 8
+        if n < min_frames:                     # pad with the first frame (the past), never later ones
+            take = _take_rows(take, np.r_[np.zeros(min_frames - n, int), np.arange(n)])
+        arm = self.arm
+        for pb in arm.pose.bones:              # retarget against the true rest pose
+            pb.matrix_basis = Matrix.Identity(4)
+        local, loc = retarget(self.rig, take, self.prof, lambda *a, **k: None)
+        for b, arr in local.items():
+            pb = arm.pose.bones[b]
+            pb.rotation_mode = "QUATERNION"
+            pb.rotation_quaternion = [float(v) for v in arr[-1]]
+        arm.pose.bones[self.rig.bm["hips"]].location = [float(v) for v in loc[-1]]
+        if self.face_obj is not None and self.face_obj.data.shape_keys is not None:
+            kb = self.face_obj.data.shape_keys.key_blocks
+            for sk, v in face_curves(take, self.prof, self.face_obj, lambda *a, **k: None).items():
+                kb[sk].value = float(v[-1])
+        self.ms = (_time.perf_counter() - t0) * 1e3
+        self.last = int(take["frame_seq"])
+        self.shown += 1
+        try:
+            self._get(f"/avatar?frame={self.last}&ms={self.ms:.1f}", timeout=0.2).read()
+        except Exception:
+            pass
+        return True
+
+    def status(self):
+        if self.error:
+            return f"waiting for {self.url} ({self.error[:60]})"
+        if self.ms is None:
+            return "waiting for the first solved frame"
+        return f"frame {self.last} · retarget {self.ms:.0f} ms · {self.shown} shown"
+
+    def stop(self):
+        for ad, act in self.saved:
+            ad.action = act
+        self.saved = []
+
+
+_LIVE = {"link": None}
+
+
+class MOCAP_OT_live(bpy.types.Operator):
+    bl_idname = "mocap.live_start"
+    bl_label = "Start Live"
+    bl_description = "Follow `python -m mocap.live` and pose the avatar from it live (no keyframes)"
+    _timer = None
+
+    def modal(self, context, event):
+        link = _LIVE["link"]
+        if link is None:
+            context.window_manager.event_timer_remove(self._timer)
+            return {"CANCELLED"}
+        if event.type == "TIMER":
+            if link.tick():
+                for area in context.screen.areas:
+                    if area.type in ("VIEW_3D", "PROPERTIES"):
+                        area.tag_redraw()
+            context.scene.vrc_mocap.live_status = link.status()
+        return {"PASS_THROUGH"}
+
+    def execute(self, context):
+        p = context.scene.vrc_mocap
+        if _LIVE["link"] is not None:
+            self.report({"INFO"}, "Live is already running")
+            return {"CANCELLED"}
+        try:
+            prof = load_profile(bpy.path.abspath(p.profile)) if p.profile else auto_profile()
+            _LIVE["link"] = LiveLink(p.live_url, prof)
+        except Exception as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        wm = context.window_manager
+        self._timer = wm.event_timer_add(0.03, window=context.window)
+        wm.modal_handler_add(self)
+        p.live_status = "starting"
+        return {"RUNNING_MODAL"}
+
+
+class MOCAP_OT_live_stop(bpy.types.Operator):
+    bl_idname = "mocap.live_stop"
+    bl_label = "Stop Live"
+    bl_description = "Stop following the live server and restore the avatar's animation"
+
+    def execute(self, context):
+        if _LIVE["link"] is not None:
+            _LIVE["link"].stop()
+            _LIVE["link"] = None
+        context.scene.vrc_mocap.live_status = "stopped"
+        return {"FINISHED"}
+
+
+CLASSES = (MOCAP_Props, MOCAP_OT_apply, MOCAP_OT_profile, MOCAP_OT_process_video, MOCAP_OT_live,
+           MOCAP_OT_live_stop, MOCAP_PT_panel)
 
 
 def register():
@@ -1716,12 +1863,39 @@ def _cli(argv):
     a.add_argument("--export", help="write evaluated avatar motion (.npz) for the tuner")
     a.add_argument("--causal-window", type=float, default=0.0,
                    help="retarget each frame from only the last N seconds (live, zero lag); 0 = whole take")
+    lv = sub.add_parser("live", help="follow a mocap.live server headless (testing): log each frame shown")
+    lv.add_argument("--url", default="http://127.0.0.1:8770")
+    lv.add_argument("--profile")
+    lv.add_argument("--seconds", type=float, default=20)
+    lv.add_argument("--render", help="render a still of the avatar at the end (PNG)")
     pr = sub.add_parser("profile")
     pr.add_argument("--out", required=True)
     sub.add_parser("report")
     args = ap.parse_args(argv)
     if args.cmd == "report":
         motion_report()
+        return
+    if args.cmd == "live":
+        import time as _time
+        prof = load_profile(args.profile) if args.profile else auto_profile()
+        link = LiveLink(args.url, prof)
+        t_end = _time.time() + args.seconds
+        while _time.time() < t_end:
+            if link.tick():
+                print(f"[live] {link.status()}", flush=True)
+            else:
+                _time.sleep(0.01)
+        if args.render:
+            sc = bpy.context.scene
+            sc.frame_start = sc.frame_end = 1
+            setup_preview(link.arm, prof, os.path.abspath(args.render), (540, 960))
+            if hasattr(sc.render.image_settings, "media_type"):     # Blender 4.5+: video vs image output
+                sc.render.image_settings.media_type = "IMAGE"
+            sc.render.image_settings.file_format = "PNG"
+            sc.render.filepath = os.path.abspath(args.render)
+            bpy.ops.render.render(write_still=True)
+            print(f"[live] rendered {args.render}")
+        link.stop()
         return
     if args.cmd == "profile":
         prof = auto_profile()

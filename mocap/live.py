@@ -12,6 +12,8 @@ For agents (and scripts), plain HTTP and files:
   GET /frame.json         the newest frame: timings, latency, drops, solved joints...
   GET /frame.jpg          the newest camera image with the 2D overlay
   GET /history.json?n=50  the last n frames' timing summaries
+  GET /window.npz?after=N the last 3 s of solved frames as a take (Blender live link)
+  GET /avatar?frame=N&ms=X Blender reports the frame it showed (shown in /frame.json)
   GET /control?action=pause|play|toggle|step|seek&value=SECONDS|speed&value=X|loop&value=0/1
                           playback, with --video
   reviews/live/<run>/frames.jsonl   every processed frame, one JSON object per line
@@ -25,6 +27,7 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime as dt
+import io
 import json
 import os
 import threading
@@ -189,6 +192,10 @@ class Live:
         self.latest = {"status": "starting"}
         self.jpg = None
         self.history = collections.deque(maxlen=600)
+        self.take_frames = collections.deque(maxlen=int(round(3.0 * fps)))   # for the Blender link
+        self.take_static = {}
+        self.take_seq = 0
+        self.avatar = None             # what Blender reported last (GET /avatar?...)
         self.lock = threading.Lock()
         self.log = open(os.path.join(run_dir, "frames.jsonl"), "a")
 
@@ -225,6 +232,8 @@ class Live:
             seq, t_cap, frame, vpos, epoch = item
             if epoch != last_epoch:                # seek or loop: start the solver and tracker afresh
                 solver.reset(static, self.fps)
+                with self.lock:
+                    self.take_frames.clear()
                 tracker.prev_face, tracker.prev_hand, tracker.prev_gray, tracker.prev_mask = None, [None, None], None, None
                 last_epoch = epoch
             dropped += max(0, seq - last_seq - 1) if last_seq else 0
@@ -248,6 +257,12 @@ class Live:
             rec = self._record(seq, processed, dropped, t_cap, t_done, t_start, ms, rate, res, emitted, W, H)
             rec["video_t"] = None if vpos is None else round(vpos, 2)
             jpg = self._overlay(frame, res, rec)
+            if emitted:
+                with self.lock:
+                    for _f, fr in emitted:
+                        self.take_frames.append(fr)
+                    self.take_static = solver.take_static()
+                    self.take_seq = seq
             with self.lock:
                 self.latest, self.jpg = rec, jpg
                 self.history.append({k: rec[k] for k in ("frame", "t", "latency_ms", "ms", "fps", "dropped", "person")})
@@ -319,7 +334,31 @@ def make_handler(live):
                 with live.lock:
                     rec = dict(live.latest)
                 rec["source"] = live.cap.status()
+                av = live.avatar
+                if av is not None:
+                    rec["avatar"] = {**av, "frames_behind": rec.get("frame", 0) - av["frame"],
+                                     "age_ms": round((time.time() - av["at"]) * 1e3)}
                 return self._send(json.dumps(rec).encode(), "application/json")
+            if u.path == "/window.npz":
+                # the last few seconds of solved frames, as a take (for the Blender live link)
+                after = int(urllib.parse.parse_qs(u.query).get("after", ["-1"])[0])
+                with live.lock:
+                    if not live.take_frames or live.take_seq <= after:
+                        return self._send(b"", "application/octet-stream", 204)
+                    frames, st, seq = list(live.take_frames), dict(live.take_static), live.take_seq
+                take = {k: np.stack([f[k] for f in frames]) for k in frames[0]}
+                take.update({k: v for k, v in st.items() if k not in ("solver_params",)})
+                take.update(fps=np.float64(live.fps), n=np.int64(len(frames)), video="", frame_seq=np.int64(seq))
+                bio = io.BytesIO()
+                np.savez(bio, **take)
+                return self._send(bio.getvalue(), "application/octet-stream")
+            if u.path == "/avatar":
+                # Blender reports what it showed: frame, retarget ms
+                q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+                with live.lock:
+                    live.avatar = {"frame": int(q.get("frame", -1)), "retarget_ms": float(q.get("ms", 0)),
+                                   "at": time.time()}
+                return self._send(b"{}", "application/json")
             if u.path == "/control":
                 q = urllib.parse.parse_qs(u.query)
                 out = live.cap.control(q.get("action", [""])[0], q.get("value", [None])[0])

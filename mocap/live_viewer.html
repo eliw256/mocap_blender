@@ -52,6 +52,7 @@
   <span class="stat">processed <b id="fps">–</b> fps (camera <b id="tfps">–</b>)</span>
   <span class="stat">dropped <b id="drop">–</b></span>
   <span class="stat">person <b id="person">–</b></span>
+  <span class="stat" id="avbox" hidden>avatar (Blender) <b id="av">–</b></span>
 </header>
 <div id="msg"></div>
 <main>
@@ -171,6 +172,9 @@ async function tick() {
       $("latbox").className = "stat" + (r.latency_ms > 100 ? " over" : "");
       $("fps").textContent = r.fps ?? "–"; $("tfps").textContent = r.target_fps;
       $("drop").textContent = r.dropped; $("person").textContent = r.person ? "yes" : "no";
+      const av = r.avatar;
+      $("avbox").hidden = !av || av.age_ms > 3000;      // shown while Blender's live link is following
+      if (av) $("av").textContent = `${av.frames_behind} frames behind · retarget ${av.retarget_ms.toFixed(0)} ms`;
       loadFrame(r.frame);
       drawSkeleton(r.solved); drawBars(r.ms || {});
     }

@@ -672,14 +672,25 @@ counted). The page shows the camera with the tracked 2D overlay, the solved skel
 from the front and side, and ms per stage against the 100 ms budget. The same data is
 there for agents and scripts: `GET /frame.json` (newest frame: timings, capture-to-solved
 latency, drops, 2D pose, solved joints, contacts), `GET /frame.jpg` (overlay image),
-`GET /history.json?n=50`, and every frame in `reviews/live/<run>/frames.jsonl`. With
+`GET /history.json?n=50`, and every frame in `reviews/live/<run>/frames.jsonl`.
+
+**The avatar, live, in Blender.** With the viewport running, open the avatar .blend,
+and in the Mocap tab press **Start Live** (Live server: `http://127.0.0.1:8770`). Blender
+fetches the last 3 s of solved frames whenever there is a new one (`/window.npz`), runs
+the causal retarget (the same as `apply --causal-window 3`) and poses the bones and face
+shape keys of the newest frame directly, without keyframes; **Stop Live** gives the
+avatar its animation back. It reports each frame it shows (`/avatar`), so the page and
+`/frame.json` show how many frames behind the avatar is and its retarget time (~22-28
+ms). Headless, for testing: `blender -b AVATAR.blend --python blender/vrc_mocap.py --
+live --profile P.json --seconds 20 --render still.png` logs every frame shown. With
+--video, the page
 `--video`, the page has playback controls (restart, play/pause with space, one frame
 with the right arrow, a seek bar, 0.25-2x speed, loop), also scriptable as
 `GET /control?action=pause|play|toggle|step|seek&value=S|speed&value=X|loop&value=0/1`.
 Playing slower leaves the solver time for every frame; a seek or a loop restarts the
 solver (about 1 s to warm up), because the frames on either side don't connect. Today it
-processes ~4-5 fps with ~300 ms capture-to-solved on the 2070 (the profile above), and
-the avatar retarget isn't in the loop yet.
+started at ~4-5 fps and ~300 ms capture-to-solved on the 2070; with the changes below
+it is ~8.6 fps and ~160 ms.
 
 `mocap/stream_tune.py` tunes solver parameters for the live path at zero lag on sk_cost
 (train/validation split by performer). `mocap/sam_lite.py` is a negative result kept as a starting point: a
