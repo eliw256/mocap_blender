@@ -17,11 +17,24 @@
   h1 { font-size:18px; margin:0; }
   .stat { color:var(--mute); } .stat b { color:var(--ink); font-variant-numeric: tabular-nums; }
   .over b { color:var(--accent); }
-  main { display:grid; grid-template-columns: minmax(0,3fr) minmax(0,2fr); gap:12px; padding:8px 16px 16px; }
+  main { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:12px; padding:8px 16px 16px; }
   @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; min-width:0; }
   .panel h2 { font-size:13px; font-weight:600; margin:0 0 8px; color:var(--mute); }
-  #cam { width:100%; height:auto; display:block; border-radius:4px; background:#000; min-height:120px; }
+  /* the camera frame fits the window: whole image visible, aspect kept, no page scroll */
+  .stage { display:flex; justify-content:center; align-items:center; background:#000; border-radius:4px;
+           height: calc(100vh - 190px); min-height: 240px; }
+  #cam { max-width:100%; max-height:100%; width:auto; height:auto; display:block; }
+  .controls { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
+  .controls button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px;
+                     background:var(--bg); color:var(--ink); cursor:pointer; min-width:36px; }
+  .controls button:hover { border-color:var(--mute); }
+  .controls input[type=range] { flex:1; min-width:120px; accent-color: var(--accent); }
+  .controls select { font:inherit; background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:6px; }
+  .controls .time { font-variant-numeric: tabular-nums; color:var(--mute); min-width:92px; text-align:right; }
+  .controls label { color:var(--mute); display:flex; gap:4px; align-items:center; }
+  .hint { color:var(--mute); font-size:12px; margin-top:4px; }
+  [hidden] { display:none !important; }       /* .controls sets display:flex, which would beat hidden */
   canvas { width:100%; display:block; }
   .bars { display:grid; grid-template-columns: 110px 1fr 52px; gap:4px 8px; align-items:center; }
   .bars .track { height:10px; background:var(--line); border-radius:3px; position:relative; overflow:hidden; }
@@ -42,7 +55,21 @@
 </header>
 <div id="msg"></div>
 <main>
-  <section class="panel"><h2>Camera + tracked 2D</h2><img id="cam" alt="Newest camera frame with the tracked body overlaid"></section>
+  <section class="panel"><h2 id="camtitle">Camera + tracked 2D</h2>
+    <div class="stage"><img id="cam" alt="Newest camera frame with the tracked body overlaid"></div>
+    <div class="controls" id="controls" hidden>
+      <button id="restart" title="Back to the start">⏮</button>
+      <button id="play" title="Play / pause (space)">⏸</button>
+      <button id="step" title="One frame (→), pauses">⏭</button>
+      <input type="range" id="seek" min="0" max="1" step="0.1" value="0" aria-label="Position in the video">
+      <span class="time" id="time">0.0 / 0.0 s</span>
+      <select id="speed" aria-label="Playback speed" title="Slower leaves the solver time for every frame">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+      </select>
+      <label><input type="checkbox" id="loop"> loop</label>
+    </div>
+    <div class="hint" id="hint" hidden>Seeking or looping restarts the solver (about 1 s to warm up).</div>
+  </section>
   <section class="panel">
     <h2>Solved skeleton (zero-lag): front · side</h2>
     <canvas id="skel" width="640" height="420" aria-label="Solved 3D skeleton, front and side views"></canvas>
@@ -103,10 +130,39 @@ function loadFrame(f) {
   im.src = "/frame.jpg?f=" + f;
 }
 
+// ---- playback (video sources)
+let dragging = false;
+const ctl = (action, value) => fetch(`/control?action=${action}` + (value !== undefined ? `&value=${value}` : ""))
+  .then(r => r.json()).then(showSource).catch(() => {});
+function showSource(src) {
+  if (!src || src.kind !== "video") { $("controls").hidden = true; $("hint").hidden = true; return; }
+  $("controls").hidden = false; $("hint").hidden = false;
+  $("camtitle").textContent = `Video ${src.file} + tracked 2D`;
+  $("play").textContent = src.paused || src.ended ? "▶" : "⏸";
+  if (src.duration) $("seek").max = src.duration;
+  if (!dragging) $("seek").value = src.position;
+  $("time").textContent = `${src.position.toFixed(1)} / ${(src.duration || 0).toFixed(1)} s`;
+  if (document.activeElement !== $("speed")) $("speed").value = String(src.speed);
+  $("loop").checked = src.loop;
+}
+$("restart").onclick = () => ctl("seek", 0);
+$("play").onclick = () => ctl("toggle");
+$("step").onclick = () => ctl("step");
+$("speed").onchange = e => ctl("speed", e.target.value);
+$("loop").onchange = e => ctl("loop", e.target.checked ? 1 : 0);
+$("seek").oninput = () => { dragging = true; $("time").textContent = `${(+$("seek").value).toFixed(1)} / ${(+$("seek").max).toFixed(1)} s`; };
+$("seek").onchange = e => { dragging = false; ctl("seek", e.target.value); };
+document.addEventListener("keydown", e => {
+  if ($("controls").hidden || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.code === "Space") { e.preventDefault(); ctl("toggle"); }
+  if (e.code === "ArrowRight") { e.preventDefault(); ctl("step"); }
+});
+
 async function tick() {
   try {
     const r = await (await fetch("/frame.json", {cache: "no-store"})).json();
     $("msg").textContent = r.error ? `Source error: ${r.error}` : (r.status && r.status !== "running" ? r.status : "");
+    showSource(r.source);
     if (r.frame !== undefined && r.frame !== lastFrame) {
       lastFrame = r.frame;
       $("frame").textContent = r.frame;

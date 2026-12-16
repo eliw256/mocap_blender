@@ -12,6 +12,8 @@ For agents (and scripts), plain HTTP and files:
   GET /frame.json         the newest frame: timings, latency, drops, solved joints...
   GET /frame.jpg          the newest camera image with the 2D overlay
   GET /history.json?n=50  the last n frames' timing summaries
+  GET /control?action=pause|play|toggle|step|seek&value=SECONDS|speed&value=X|loop&value=0/1
+                          playback, with --video
   reviews/live/<run>/frames.jsonl   every processed frame, one JSON object per line
 
 The loop always works on the NEWEST captured frame; frames that arrive while it is busy
@@ -49,16 +51,52 @@ class Capture(threading.Thread):
         super().__init__(daemon=True)
         self.camera, self.video, self.fps, self.max_side, self.loop = camera, video, fps, max_side, loop
         self.lock = threading.Lock()
-        self.latest = None            # (seq, capture_time, rgb frame)
+        self.latest = None            # (seq, capture_time, rgb frame, video time, epoch)
         self.seq = 0
         self.done = False
         self.size = None
         self.error = None
+        # playback (video sources only)
+        self.paused, self.speed, self.seek_to, self.steps = False, 1.0, None, 0
+        self.epoch = 0                # +1 at every seek or loop: the stream is not continuous there
+        self.pos, self.duration = 0.0, None
+        self.ended = False
 
-    def _put(self, frame):
+    def _put(self, frame, pos=None):
         with self.lock:
             self.seq += 1
-            self.latest = (self.seq, time.time(), frame)
+            self.pos = pos if pos is not None else self.pos
+            self.latest = (self.seq, time.time(), frame, pos, self.epoch)
+
+    def control(self, action, value=None):
+        """play | pause | toggle | step | seek (seconds) | speed (x) | loop (0/1). Video only."""
+        if not self.video:
+            return {"error": "playback controls need --video"}
+        with self.lock:
+            if action == "play":
+                self.paused = False
+            elif action == "pause":
+                self.paused = True
+            elif action == "toggle":
+                self.paused = not self.paused
+            elif action == "step":
+                self.paused, self.steps = True, self.steps + 1
+            elif action == "seek":
+                self.seek_to = min(max(0.0, float(value)), max(0.0, (self.duration or 0) - 1.0 / self.fps))
+            elif action == "speed":
+                self.speed = min(4.0, max(0.1, float(value)))
+            elif action == "loop":
+                self.loop = str(value) in ("1", "true", "on")
+            else:
+                return {"error": f"unknown action {action!r}"}
+        return self.status()
+
+    def status(self):
+        if not self.video:
+            return {"kind": "camera", "camera": self.camera}
+        return {"kind": "video", "file": os.path.basename(self.video), "position": round(self.pos, 2),
+                "duration": round(self.duration, 2) if self.duration else None, "paused": self.paused,
+                "speed": self.speed, "loop": self.loop, "ended": self.ended}
 
     def _scale(self, rgb):
         h, w = rgb.shape[:2]
@@ -99,16 +137,48 @@ class Capture(threading.Thread):
     def _run_video(self):
         from .video import probe, read_frames
         info = probe(self.video)
+        self.duration = info.duration or info.n_frames / info.fps
+        start = 0.0
         while True:
-            t0 = time.time()
-            for k, (_i, frame) in enumerate(read_frames(info, self.max_side, 0, None, 3, out_fps=self.fps)):
+            seek = None
+            due = time.time()
+            for k, (_i, frame) in enumerate(read_frames(info, self.max_side, int(round(start * info.fps)), None, 3,
+                                                       out_fps=self.fps)):
                 self.size = frame.shape[1::-1]
-                wait = t0 + k / self.fps - time.time()
+                # wait while paused (a step lets one frame through), and for this frame's turn
+                while True:
+                    with self.lock:
+                        if self.seek_to is not None:
+                            seek, self.seek_to = self.seek_to, None
+                            break
+                        if not self.paused:
+                            break
+                        if self.steps:
+                            self.steps -= 1
+                            break
+                    time.sleep(0.02)
+                    due = time.time()
+                if seek is not None:
+                    break
+                wait = due - time.time()
                 if wait > 0:
                     time.sleep(wait)
-                self._put(frame)
-            if not self.loop:
-                break
+                due = max(due, time.time() - 0.5) + 1.0 / (self.fps * self.speed)
+                self._put(frame, start + k / self.fps)
+            if seek is None and not self.loop:
+                # at the end: hold the last frame until someone seeks (or turns loop on)
+                self.ended = True
+                while seek is None:
+                    with self.lock:
+                        if self.seek_to is not None:
+                            seek, self.seek_to = self.seek_to, None
+                        elif self.loop:
+                            seek = 0.0
+                    time.sleep(0.05)
+                self.ended = False
+            start = seek if seek is not None else 0.0
+            with self.lock:
+                self.epoch += 1
 
 
 # ------------------------------------------------------------------ processing
@@ -138,7 +208,7 @@ class Live:
         static = {"fps": np.float64(self.fps), "size": np.array([W, H]), "src_size": np.array([W, H]),
                   "video": "", "arkit": np.array(ARKIT)}
         solver.reset(static, self.fps)
-        last_seq, processed, dropped, last_ms = 0, 0, 0, 0
+        last_seq, processed, dropped, last_ms, last_epoch = 0, 0, 0, 0, 0
         t_start = time.time()
         rate = None
         prev_done = None
@@ -151,7 +221,11 @@ class Live:
                     return
                 time.sleep(0.003)
                 continue
-            seq, t_cap, frame = item
+            seq, t_cap, frame, vpos, epoch = item
+            if epoch != last_epoch:                # seek or loop: start the solver and tracker afresh
+                solver.reset(static, self.fps)
+                tracker.prev_face, tracker.prev_hand, tracker.prev_gray, tracker.prev_mask = None, [None, None], None, None
+                last_epoch = epoch
             dropped += max(0, seq - last_seq - 1) if last_seq else 0
             last_seq = seq
             t0 = time.perf_counter()
@@ -170,6 +244,7 @@ class Live:
                 rate = inst if rate is None else 0.8 * rate + 0.2 * inst
             prev_done = t_done
             rec = self._record(seq, processed, dropped, t_cap, t_done, t_start, ms, rate, res, emitted, W, H)
+            rec["video_t"] = None if vpos is None else round(vpos, 2)
             jpg = self._overlay(frame, res, rec)
             with self.lock:
                 self.latest, self.jpg = rec, jpg
@@ -240,8 +315,13 @@ def make_handler(live):
                 return self._send(open(page_path, "rb").read(), "text/html; charset=utf-8")
             if u.path == "/frame.json":
                 with live.lock:
-                    body = json.dumps(live.latest).encode()
-                return self._send(body, "application/json")
+                    rec = dict(live.latest)
+                rec["source"] = live.cap.status()
+                return self._send(json.dumps(rec).encode(), "application/json")
+            if u.path == "/control":
+                q = urllib.parse.parse_qs(u.query)
+                out = live.cap.control(q.get("action", [""])[0], q.get("value", [None])[0])
+                return self._send(json.dumps(out).encode(), "application/json", 400 if "error" in out else 200)
             if u.path == "/frame.jpg":
                 with live.lock:
                     jpg = live.jpg
