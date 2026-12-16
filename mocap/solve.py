@@ -395,7 +395,7 @@ def fuse_wholebody(trk, log=print):
     with np.errstate(invalid="ignore"):
         sc = rtm[:, RTM_LIMB0:RTM_BODY_N, 3]
         failed = np.nanmax(np.where(np.isnan(sc), -1, sc), axis=1) > 1.0
-    rtm[failed, :RTM_BODY_N] = np.nan
+    rtm[failed] = np.nan                 # the whole frame: body, feet, face and hands
     # RTMW can swap sides too: align its labels with MediaPipe's (already
     # flip-corrected over the whole clip) wherever swapping fits better.
     keep = np.zeros(n)
