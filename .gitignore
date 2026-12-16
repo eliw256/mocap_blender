@@ -1,6 +1,8 @@
 # Python environments (rebuilt by setup.sh)
 .venv/
 .venv-sam3d/
+.venv-trt
+.venv-trt/
 .venv-nedo/
 *.macos-old/
 __pycache__/
