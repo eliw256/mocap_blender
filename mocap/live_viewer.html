@@ -80,6 +80,7 @@
   <label>fps <input type="number" id="optfps" min="1" max="60" step="1" value="10"></label>
   <label>pose <select id="optpose"><option>full</option><option>heavy</option><option>lite</option></select></label>
   <label>hands <select id="opthands"><option>holistic</option><option>none</option><option>crops</option></select></label>
+  <label>solver <select id="optsolver"><option>incremental</option><option>window</option></select></label>
   <label id="optlooplab"><input type="checkbox" id="optloop"> loop</label>
   <button id="start">Start</button>
   <button id="stop" disabled>Stop</button>
@@ -231,6 +232,7 @@ function fillSources(st) {
   const d = st.defaults;
   $("optfps").value = store.get("live.fps") || d.fps;
   $("optpose").value = store.get("live.pose") || d.pose_model;
+  $("optsolver").value = store.get("live.solver") || d.solver || "incremental";
   $("opthands").value = store.get("live.hands") || d.hands;
   $("optloop").checked = (store.get("live.loop") ?? "1") === "1";
   srcChanged();
@@ -258,7 +260,7 @@ function showSession(st) {
   else if (s && s.error) { m.textContent = s.error; m.className = "err"; }
   else if (s) {
     const c = s.config;
-    m.textContent = `${s.source} · ${c.fps} fps · ${c.pose_model} · hands ${c.hands} · ${s.run_dir}`; m.className = "";
+    m.textContent = `${s.source} · ${c.fps} fps · ${c.pose_model} · hands ${c.hands} · ${c.solver || "window"} solver · ${s.run_dir}`; m.className = "";
   } else if (st.last) {
     const l = st.last;
     m.textContent = `last: ${l.source}, ${l.processed} frames, p50 ${l.latency_p50 ?? "–"} ms`; m.className = "";
@@ -298,9 +300,9 @@ $("start").onclick = () => {
   if (v.startsWith("camera:")) { p.set("source", "camera"); p.set("camera", v.slice(7)); }
   else { p.set("source", "video"); p.set("path", v === "path" ? $("path").value.trim() : v.slice(6));
          p.set("loop", $("optloop").checked ? "1" : "0"); }
-  p.set("fps", $("optfps").value); p.set("pose_model", $("optpose").value); p.set("hands", $("opthands").value);
+  p.set("fps", $("optfps").value); p.set("pose_model", $("optpose").value); p.set("hands", $("opthands").value); p.set("solver", $("optsolver").value);
   store.set("live.path", $("path").value); store.set("live.fps", $("optfps").value);
-  store.set("live.pose", $("optpose").value); store.set("live.hands", $("opthands").value);
+  store.set("live.pose", $("optpose").value); store.set("live.hands", $("opthands").value); store.set("live.solver", $("optsolver").value);
   store.set("live.loop", $("optloop").checked ? "1" : "0");
   $("sessmsg").textContent = "starting…"; $("sessmsg").className = "";
   sessionCall("/session/start?" + p);

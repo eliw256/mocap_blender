@@ -8,7 +8,7 @@ in a browser and readable by agents, frame by frame.
 The server stays up; a session is one source (a webcam, or a video played as one) with
 its options and its own run folder. Start, stop and start again from the page, or:
   GET /session/start?source=video&path=stock_videos/dance.mp4&fps=10&loop=1
-                      &pose_model=full|heavy|lite&hands=holistic|none|crops
+                      &pose_model=full|heavy|lite&hands=holistic|none|crops&solver=incremental|window
   GET /session/start?source=camera&camera=0
   GET /session/stop       stops it (webcam released, ffmpeg killed, trackers closed)
   GET /session.json       status idle|starting|running|stopping|error|ended, the session
@@ -221,10 +221,10 @@ class Capture(threading.Thread):
 
 # ------------------------------------------------------------------ processing
 class Live:
-    def __init__(self, cap, fps, run_dir, window, hands="holistic", parallel=True, pose_model="full",
+    def __init__(self, cap, fps, run_dir, window, hands="holistic", parallel=True, pose_model="full", solver="incremental",
                  pipeline=True):
         self.cap, self.fps, self.run_dir, self.hands, self.parallel = cap, fps, run_dir, hands, parallel
-        self.pose_model, self.pipeline = pose_model, pipeline
+        self.pose_model, self.pipeline, self.solver_kind = pose_model, pipeline, solver
         self.window = window
         self.latest = {"status": "starting"}
         self.jpg = None
@@ -275,7 +275,11 @@ class Live:
         from .track import ARKIT
         from . import params
         params.load({})
-        solver = CausalSolver(window=self.window)
+        if self.solver_kind == "incremental":
+            from .incremental import IncrementalSolver
+            solver = IncrementalSolver(window=self.window)
+        else:
+            solver = CausalSolver(window=self.window)
         static = {"fps": np.float64(self.fps), "size": np.array([W, H]), "src_size": np.array([W, H]),
                   "video": "", "arkit": np.array(ARKIT)}
         solver.reset(static, self.fps)
@@ -441,6 +445,7 @@ class Live:
 
 # ------------------------------------------------------------------ sessions
 POSE_MODELS = ("full", "heavy", "lite")
+SOLVERS = ("incremental", "window")     # incremental: ~0.6x the window solver's time, same quality
 HANDS = ("holistic", "none", "crops")
 LIVE_DIR = os.path.join(ROOT, "reviews", "live")
 ACTIVE = ("starting", "running", "stopping")
@@ -533,7 +538,7 @@ class Session:
                   open(os.path.join(self.run_dir, "config.json"), "w"), indent=1)
         self.cap = Capture(cfg["camera"], cfg["video"], cfg["fps"], cfg["max_side"], cfg["loop"], seq0)
         self.live = Live(self.cap, cfg["fps"], self.run_dir, cfg["window"], cfg["hands"], not cfg["sequential"],
-                         cfg["pose_model"], cfg["pipeline"])
+                         cfg["pose_model"], cfg["solver"], cfg["pipeline"])
         self.thread = threading.Thread(target=self.live.run, daemon=True, name="live")
 
     def start(self):
@@ -676,6 +681,9 @@ class Manager:
         cfg["pose_model"] = g("pose_model", d["pose_model"])
         if cfg["pose_model"] not in POSE_MODELS:
             raise ApiError(f"pose_model must be one of {', '.join(POSE_MODELS)}")
+        cfg["solver"] = g("solver", d["solver"])
+        if cfg["solver"] not in SOLVERS:
+            raise ApiError(f"solver must be one of {', '.join(SOLVERS)}")
         cfg["hands"] = g("hands", d["hands"])
         if cfg["hands"] not in HANDS:
             raise ApiError(f"hands must be one of {', '.join(HANDS)}")
@@ -746,7 +754,7 @@ class Manager:
                 "session": s.info() if s is not None else None,
                 "last": self.last.summary() if self.last is not None else None,
                 "cameras": self.cameras, "videos": stock_videos(),
-                "defaults": {k: self.defaults[k] for k in ("fps", "pose_model", "hands", "loop")}}
+                "defaults": {k: self.defaults[k] for k in ("fps", "pose_model", "hands", "loop", "solver")}}
 
     def sessions(self, n=10):
         cur = self.current
@@ -886,6 +894,8 @@ def main():
     ap.add_argument("--pose-model", default="full", choices=list(POSE_MODELS),
                     help="MediaPipe pose model. full (default live): 25 ms vs heavy's 60 on the 2070's CPU, "
                          "as close to SAM 3D Body as heavy (8 clips)")
+    ap.add_argument("--solver", default="incremental", choices=list(SOLVERS),
+                    help="incremental (default): running state, ~0.6x the time of window (re-solve 3 s per frame)")
     ap.add_argument("--sequential", action="store_true",
                     help="run the trackers one after another (as offline) instead of on threads")
     ap.add_argument("--no-pipeline", action="store_true",
@@ -895,7 +905,8 @@ def main():
     a = ap.parse_args()
     limit_malloc_arenas()
     defaults = {"fps": a.fps, "max_side": a.max_side, "window": a.window, "hands": a.hands,
-                "pose_model": a.pose_model, "loop": a.loop, "sequential": a.sequential, "pipeline": not a.no_pipeline}
+                "pose_model": a.pose_model, "loop": a.loop, "sequential": a.sequential, "pipeline": not a.no_pipeline,
+                "solver": a.solver}
     os.makedirs(LIVE_DIR, exist_ok=True)
     cameras = probe_cameras()
     print(f"[live] cameras that open: {cameras or 'none'}", flush=True)

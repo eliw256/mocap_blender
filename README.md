@@ -695,6 +695,9 @@ contacts still run the offline stage code on the last 1.5 s.
 2.20 vs 2.26), sk_cost median 1.81 vs 1.96, dev 7.1 vs 7.0 deg, main limbs vs SAM 18.6
 vs 18.5 deg; ~0.6x the time per frame (about 16-18 ms vs 28 on a quiet machine). The
 mean judge is held up by a few clips (aist2_BR_sBM_c01 foot slide, expressions hands).
+It is the viewport's default (`--solver`, or `solver=` on `/session/start`, or the page's
+solver menu; `window` for the old one). Viewport on `dance`, two sessions each:
+capture->solved p50 95-96 -> **85 ms**, p95 152-154 -> 135-139 ms, solve 34 -> 22 ms.
 
 **Live viewport** (`python -m mocap.live`, then open http://localhost:8770): a source (a
 webcam, or a video played as one) -> trackers -> the zero-lag causal solver, always on the
