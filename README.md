@@ -682,14 +682,65 @@ on its own thread, one frame behind the tracker; `--no-pipeline` for the old way
 Viewport on `dance`: capture->solved 141 -> **96 ms** p50 (p95 205 -> 162), every
 frame processed, drops 8% -> 1%.
 
-**Live viewport** (`python -m mocap.live`, then open http://localhost:8770): webcam 0 at
-10 fps (or `--video FILE --loop` played as a camera) -> trackers -> the zero-lag causal
-solver, always on the newest frame (frames that arrive while it is busy are dropped and
-counted). The page shows the camera with the tracked 2D overlay, the solved skeleton
-from the front and side, and ms per stage against the 100 ms budget. The same data is
-there for agents and scripts: `GET /frame.json` (newest frame: timings, capture-to-solved
-latency, drops, 2D pose, solved joints, contacts), `GET /frame.jpg` (overlay image),
-`GET /history.json?n=50`, and every frame in `reviews/live/<run>/frames.jsonl`.
+**Incremental solver** (`mocap/incremental.py`, `--solver incremental`). Instead of
+re-solving 3 s every frame, it keeps running state and does each frame's work once:
+forward Viterbis for the pose and depth flips, fusion / 2D lift / bone directions /
+hands on the new frame only, running bone lengths and camera tilt, and the same
+smoothing filters as single calls on the recent history (so the newest frame comes
+out as the window solver's newest frame would; things the window solver computes for
+past frames with later frames in view - "was this limb seen", root depth, floor and
+contacts - are recomputed from the current history the same way). Face, head and
+contacts still run the offline stage code on the last 1.5 s.
+30 clips, 10 fps, zero lag, vs. the window solver: judge 3.25 vs 3.06 mean (median
+2.20 vs 2.26), sk_cost median 1.81 vs 1.96, dev 7.1 vs 7.0 deg, main limbs vs SAM 18.6
+vs 18.5 deg; ~0.6x the time per frame (about 16-18 ms vs 28 on a quiet machine). The
+mean judge is held up by a few clips (aist2_BR_sBM_c01 foot slide, expressions hands).
+It is the viewport's default (`--solver`, or `solver=` on `/session/start`, or the page's
+solver menu; `window` for the old one). Viewport on `dance`, two sessions each:
+capture->solved p50 95-96 -> **85 ms**, p95 152-154 -> 135-139 ms, solve 34 -> 22 ms.
+
+**Live viewport** (`python -m mocap.live`, then open http://localhost:8770): a source (a
+webcam, or a video played as one) -> trackers -> the zero-lag causal solver, always on the
+newest frame (frames that arrive while it is busy are dropped and counted). The page shows
+the camera with the tracked 2D overlay, the solved skeleton from the front and side, and
+ms per stage against the 100 ms budget. The same data is there for agents and scripts:
+`GET /frame.json` (newest frame: timings, capture-to-solved latency, drops, 2D pose,
+solved joints, contacts), `GET /frame.jpg` (overlay image), `GET /history.json?n=50`, and
+every frame in `reviews/live/<run>/frames.jsonl`.
+
+**Sessions.** The server stays up; a session is one source with its options and its own
+run folder (`reviews/live/<run>/`: `config.json`, `frames.jsonl`, and `summary.json` when it
+stops). Without `--camera`/`--video` the server starts idle; with them it starts that
+session right away, as before. The bar at the top of the page picks the source (the
+webcams that opened at startup, the videos in `stock_videos/`, or any file path) and the
+options (fps, pose model, hands, loop), with **Start** / **Stop** and the status (idle,
+starting, running, stopping, error with its message); **Recent sessions** lists the last
+runs (start, source, duration, frames, fps, capture->solved p50/p95, drops). Stop releases
+the webcam, kills ffmpeg and closes the trackers; start/stop cycles leave the thread count,
+child processes and memory where they were. The same over HTTP (errors are 4xx with
+`{"error": ...}`; 409 when a session is already running, or none is):
+
+    GET /session/start?source=video&path=stock_videos/dance.mp4&fps=10&loop=1&pose_model=full&hands=holistic
+    GET /session/start?source=camera&camera=0
+    GET /session/stop
+    GET /session.json        status, the session (config, run dir, live numbers), cameras, videos
+    GET /sessions.json?n=10  recent sessions with their summary numbers
+
+While no session runs, `/frame.json` is `{"status": "idle"}`, `/window.npz` is 204,
+`/frame.jpg` 503 and `/history.json` `[]`. Frame numbers carry on from one session to the
+next, so the Blender live link simply picks up the next session's frames.
+
+**A ready-to-drive avatar file.** `blender -b skip4D_Chibi_Base_MAMMAL_V1.2.1.blend --python
+blender/setup_live_avatar.py -- --out skip4D_Chibi_Live.blend` writes a copy with the
+textures in `blender/` packed in (body `Chibi_Base_color.png`, cheeks/hair
+`CheeksnHair_Master.png`, ears/tails `EarsnTails_MAMMAL.png`, colour + alpha), the Mocap
+panel filled in (profile, live server, folder), the ear/hair/tail armatures attached to
+the rig, the rig at rest, and everything unused removed: the customization menu and the
+variants it hides (78 objects), zero-valued shape keys the profile doesn't drive (197 ->
+70 on the body), orphaned materials and images, and other add-ons' scene leftovers; the
+13 drivers on what stays are frozen first, so the avatar looks the same. It is built in
+a factory-settings file, so the UI is Blender's default layout, with the 3D view in
+Material Preview framed on the avatar. 11 MB -> 3.7 MB. Open it, press Start Live.
 
 **The avatar, live, in Blender.** With the viewport running, open the avatar .blend,
 and in the Mocap tab press **Start Live** (Live server: `http://127.0.0.1:8770`). Blender
@@ -699,9 +750,8 @@ shape keys of the newest frame directly, without keyframes; **Stop Live** gives 
 avatar its animation back. It reports each frame it shows (`/avatar`), so the page and
 `/frame.json` show how many frames behind the avatar is and its retarget time (~22-28
 ms). Headless, for testing: `blender -b AVATAR.blend --python blender/vrc_mocap.py --
-live --profile P.json --seconds 20 --render still.png` logs every frame shown. With
---video, the page
-`--video`, the page has playback controls (restart, play/pause with space, one frame
+live --profile P.json --seconds 20 --render still.png` logs every frame shown. With a
+video source, the page has playback controls (restart, play/pause with space, one frame
 with the right arrow, a seek bar, 0.25-2x speed, loop), also scriptable as
 `GET /control?action=pause|play|toggle|step|seek&value=S|speed&value=X|loop&value=0/1`.
 Playing slower leaves the solver time for every frame; a seek or a loop restarts the

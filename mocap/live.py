@@ -1,22 +1,37 @@
 """Live viewport: camera (or a video played as one) -> trackers -> zero-lag solver, shown
 in a browser and readable by agents, frame by frame.
 
-  python -m mocap.live                          webcam 0 at 10 fps, http://localhost:8770
-  python -m mocap.live --video stock_videos/dance.mp4 --loop
+  python -m mocap.live                          the server, idle: start sessions from the page
+  python -m mocap.live --video stock_videos/dance.mp4 --loop      ...and a session right away
   python -m mocap.live --camera 1 --fps 10 --port 8770
 
-For people: open http://localhost:8770 - the camera image with the tracked 2D overlay,
-the solved 3D skeleton from the front and the side, and per-stage timings.
+The server stays up; a session is one source (a webcam, or a video played as one) with
+its options and its own run folder. Start, stop and start again from the page, or:
+  GET /session/start?source=video&path=stock_videos/dance.mp4&fps=10&loop=1
+                      &pose_model=full|heavy|lite&hands=holistic|none|crops&solver=incremental|window
+  GET /session/start?source=camera&camera=0
+  GET /session/stop       stops it (webcam released, ffmpeg killed, trackers closed)
+  GET /session.json       status idle|starting|running|stopping|error|ended, the session
+                          (config, run dir, live summary), the cameras that open, stock videos
+  GET /sessions.json?n=10 recent sessions: start, source, duration, frames, latency p50/p95, drops
+Errors come back as 4xx with {"error": "..."} (409: a session is already running / none is).
 
-For agents (and scripts), plain HTTP and files:
+For people: open http://localhost:8770 - the session bar, the camera image with the
+tracked 2D overlay, the solved 3D skeleton from the front and the side, and per-stage timings.
+
+For agents (and scripts), plain HTTP and files (the current session; idle: {"status":
+"idle"}, 204, 503 or []):
   GET /frame.json         the newest frame: timings, latency, drops, solved joints...
   GET /frame.jpg          the newest camera image with the 2D overlay
   GET /history.json?n=50  the last n frames' timing summaries
   GET /window.npz?after=N the last 3 s of solved frames as a take (Blender live link)
   GET /avatar?frame=N&ms=X Blender reports the frame it showed (shown in /frame.json)
   GET /control?action=pause|play|toggle|step|seek&value=SECONDS|speed&value=X|loop&value=0/1
-                          playback, with --video
+                          playback, video sessions
   reviews/live/<run>/frames.jsonl   every processed frame, one JSON object per line
+  reviews/live/<run>/config.json, summary.json   the session's options, and its numbers
+Frame numbers carry on from one session to the next, so the Blender live link (which
+asks for frames after the last one it showed) follows a new session without a restart.
 
 The loop always works on the NEWEST captured frame; frames that arrive while it is busy
 are dropped and counted, so the numbers show what live really costs. The solver is the
@@ -30,6 +45,7 @@ import datetime as dt
 import io
 import json
 import os
+import sys
 import threading
 import time
 import urllib.parse
@@ -50,12 +66,13 @@ class Capture(threading.Thread):
     """Keeps only the newest frame. A camera delivers at its own pace; a video file is
     paced to `fps` in real time (as a camera would be)."""
 
-    def __init__(self, camera, video, fps, max_side, loop):
-        super().__init__(daemon=True)
+    def __init__(self, camera, video, fps, max_side, loop, seq0=0):
+        super().__init__(daemon=True, name="capture")
         self.camera, self.video, self.fps, self.max_side, self.loop = camera, video, fps, max_side, loop
         self.lock = threading.Lock()
         self.latest = None            # (seq, capture_time, rgb frame, video time, epoch)
-        self.seq = 0
+        self.seq = seq0               # frame numbers carry on across sessions (Blender asks ?after=N)
+        self.stopping = threading.Event()
         self.done = False
         self.size = None
         self.error = None
@@ -74,7 +91,7 @@ class Capture(threading.Thread):
     def control(self, action, value=None):
         """play | pause | toggle | step | seek (seconds) | speed (x) | loop (0/1). Video only."""
         if not self.video:
-            return {"error": "playback controls need --video"}
+            return {"error": "playback controls need a video source"}
         with self.lock:
             if action == "play":
                 self.paused = False
@@ -115,20 +132,26 @@ class Capture(threading.Thread):
             else:
                 self._run_camera()
         except Exception as e:                       # surfaced in /frame.json
-            self.error = repr(e)
+            self.error = str(e) if isinstance(e, RuntimeError) else repr(e)
         self.done = True
 
     def _run_camera(self):
         cap = cv2.VideoCapture(self.camera)
-        if not cap.isOpened():
-            raise RuntimeError(f"camera {self.camera} did not open")
+        try:
+            if not cap.isOpened():
+                raise RuntimeError(f"camera {self.camera} did not open")
+            self._camera_loop(cap)
+        finally:
+            cap.release()
+
+    def _camera_loop(self, cap):
         cap.set(cv2.CAP_PROP_FPS, self.fps)
         period = 1.0 / self.fps
         nxt = time.time()
-        while True:
+        while not self.stopping.is_set():
             ok, bgr = cap.read()
             if not ok:
-                break
+                raise RuntimeError(f"camera {self.camera} stopped delivering frames")
             now = time.time()
             if now < nxt:                            # the camera may run faster than fps
                 continue
@@ -142,36 +165,19 @@ class Capture(threading.Thread):
         info = probe(self.video)
         self.duration = info.duration or info.n_frames / info.fps
         start = 0.0
-        while True:
-            seek = None
-            due = time.time()
-            for k, (_i, frame) in enumerate(read_frames(info, self.max_side, int(round(start * info.fps)), None, 3,
-                                                       out_fps=self.fps)):
-                self.size = frame.shape[1::-1]
-                # wait while paused (a step lets one frame through), and for this frame's turn
-                while True:
-                    with self.lock:
-                        if self.seek_to is not None:
-                            seek, self.seek_to = self.seek_to, None
-                            break
-                        if not self.paused:
-                            break
-                        if self.steps:
-                            self.steps -= 1
-                            break
-                    time.sleep(0.02)
-                    due = time.time()
-                if seek is not None:
-                    break
-                wait = due - time.time()
-                if wait > 0:
-                    time.sleep(wait)
-                due = max(due, time.time() - 0.5) + 1.0 / (self.fps * self.speed)
-                self._put(frame, start + k / self.fps)
+        stop = self.stopping
+        while not stop.is_set():
+            frames = read_frames(info, self.max_side, int(round(start * info.fps)), None, 3, out_fps=self.fps)
+            try:
+                seek = self._play(frames, start)
+            finally:
+                frames.close()                       # kills ffmpeg
+            if stop.is_set():
+                return
             if seek is None and not self.loop:
                 # at the end: hold the last frame until someone seeks (or turns loop on)
                 self.ended = True
-                while seek is None:
+                while seek is None and not stop.is_set():
                     with self.lock:
                         if self.seek_to is not None:
                             seek, self.seek_to = self.seek_to, None
@@ -183,13 +189,42 @@ class Capture(threading.Thread):
             with self.lock:
                 self.epoch += 1
 
+    def _play(self, frames, start):
+        """Deliver frames in real time; returns a seek position if one was asked for."""
+        seek = None
+        due = time.time()
+        stop = self.stopping
+        for k, (_i, frame) in enumerate(frames):
+            self.size = frame.shape[1::-1]
+            # wait while paused (a step lets one frame through), and for this frame's turn
+            while not stop.is_set():
+                with self.lock:
+                    if self.seek_to is not None:
+                        seek, self.seek_to = self.seek_to, None
+                        break
+                    if not self.paused:
+                        break
+                    if self.steps:
+                        self.steps -= 1
+                        break
+                time.sleep(0.02)
+                due = time.time()
+            if seek is not None or stop.is_set():
+                break
+            wait = due - time.time()
+            if wait > 0 and stop.wait(wait):
+                break
+            due = max(due, time.time() - 0.5) + 1.0 / (self.fps * self.speed)
+            self._put(frame, start + k / self.fps)
+        return seek
+
 
 # ------------------------------------------------------------------ processing
 class Live:
-    def __init__(self, cap, fps, run_dir, window, hands="holistic", parallel=True, pose_model="full",
+    def __init__(self, cap, fps, run_dir, window, hands="holistic", parallel=True, pose_model="full", solver="incremental",
                  pipeline=True):
         self.cap, self.fps, self.run_dir, self.hands, self.parallel = cap, fps, run_dir, hands, parallel
-        self.pose_model, self.pipeline = pose_model, pipeline
+        self.pose_model, self.pipeline, self.solver_kind = pose_model, pipeline, solver
         self.window = window
         self.latest = {"status": "starting"}
         self.jpg = None
@@ -197,25 +232,54 @@ class Live:
         self.take_frames = collections.deque(maxlen=int(round(3.0 * fps)))   # for the Blender link
         self.take_static = {}
         self.take_seq = 0
-        self.avatar = None             # what Blender reported last (GET /avatar?...)
         self.lock = threading.Lock()
         self.log = open(os.path.join(run_dir, "frames.jsonl"), "a")
+        self.stopping = threading.Event()
+        self.error = None
+        self.latencies = []            # every processed frame's capture->solved ms, for the session summary
+        self.processed = self.dropped = 0
+        self.t_first = self.t_last = None
 
     def run(self):
-        from .stream import CausalSolver
-        from .track import ARKIT, FrameTracker
-        from . import params
-        while self.cap.size is None and not self.cap.done:
-            time.sleep(0.05)
-        if self.cap.size is None:
-            self._set({"status": "no frames", "error": self.cap.error})
+        """The session's processing thread. Returns when the source ends, on an error, or
+        soon after stopping is set; the tracker and the solver thread are gone by then."""
+        try:
+            self._run()
+        except Exception as e:                       # surfaced in /frame.json and /session.json
+            import traceback
+            traceback.print_exc()
+            self.error = self.error or (str(e) if isinstance(e, RuntimeError) else repr(e))
+            self._set({**self.latest, "status": "error", "error": self.error})
+        finally:
+            self.log.close()
+
+    def _run(self):
+        from .track import FrameTracker
+        while self.cap.size is None and not self.cap.done and not self.stopping.is_set():
+            time.sleep(0.02)
+        if self.stopping.is_set():
             return
+        if self.cap.size is None:
+            raise RuntimeError(self.cap.error or "the source gave no frames")
         W, H = self.cap.size
         # MediaPipe's GPU path fails on Linux here; for the hands choice see FrameTracker
         tracker = FrameTracker(W, H, gpu=False, timing=True, hands=self.hands, parallel=self.parallel,
                                pose_model=self.pose_model)
+        try:
+            self._process(tracker, W, H)
+        finally:
+            tracker.close()                          # MediaPipe landmarkers + the tracker thread pool
+
+    def _process(self, tracker, W, H):
+        from .stream import CausalSolver
+        from .track import ARKIT
+        from . import params
         params.load({})
-        solver = CausalSolver(window=self.window)
+        if self.solver_kind == "incremental":
+            from .incremental import IncrementalSolver
+            solver = IncrementalSolver(window=self.window)
+        else:
+            solver = CausalSolver(window=self.window)
         static = {"fps": np.float64(self.fps), "size": np.array([W, H]), "src_size": np.array([W, H]),
                   "video": "", "arkit": np.array(ARKIT)}
         solver.reset(static, self.fps)
@@ -235,7 +299,13 @@ class Live:
                     self.take_frames.clear()
                 state["epoch"] = epoch
             t1 = time.perf_counter()
-            emitted = solver.push(res, None)
+            try:
+                emitted = solver.push(res, None)
+            except RuntimeError as e:              # nobody in the whole window (an empty room):
+                if "No person" not in str(e):      # warm up afresh once someone shows up
+                    raise
+                solver.reset(static, self.fps)
+                emitted = []
             ms["solve"] = (time.perf_counter() - t1) * 1e3
             ms["total"] = (time.perf_counter() - t0) * 1e3
             t_done = time.time()
@@ -256,6 +326,10 @@ class Live:
                     self.take_seq = seq
                 self.latest, self.jpg = rec, jpg
                 self.history.append({k: rec[k] for k in ("frame", "t", "latency_ms", "ms", "fps", "dropped", "person")})
+            self.latencies.append(rec["latency_ms"])
+            self.processed, self.dropped, self.t_last = state["processed"], dropped, t_done
+            if self.t_first is None:
+                self.t_first = t_cap
             self.log.write(json.dumps(rec) + "\n")
             self.log.flush()
 
@@ -264,17 +338,43 @@ class Live:
                 item = q.get()
                 if item is None:
                     return
-                finish(item)
+                try:
+                    finish(item)
+                except Exception as e:             # end the session with the message
+                    import traceback
+                    traceback.print_exc()
+                    self.error = f"solver: {e!r}"
+                    self.stopping.set()
+                    return
+        solver_thread = None
         if self.pipeline:
-            threading.Thread(target=solver_loop, daemon=True, name="solver").start()
+            solver_thread = threading.Thread(target=solver_loop, daemon=True, name="solver")
+            solver_thread.start()
+        try:
+            self._track(tracker, q, finish)
+        finally:
+            if solver_thread is not None:          # it finishes what is queued, then ends
+                while solver_thread.is_alive():
+                    try:
+                        q.put(None, timeout=0.1)
+                        break
+                    except queue.Full:
+                        pass
+                solver_thread.join()
+        if self.error:
+            raise RuntimeError(self.error)
 
+    def _track(self, tracker, q, finish):
+        import queue
         last_seq, dropped, last_ms, last_epoch = 0, 0, 0, 0
-        while True:
+        while not self.stopping.is_set():
             with self.cap.lock:
                 item = self.cap.latest
             if item is None or item[0] == last_seq:
                 if self.cap.done:
-                    self._set({**self.latest, "status": "source ended", "error": self.cap.error})
+                    if self.cap.error:
+                        raise RuntimeError(self.cap.error)
+                    self._set({**self.latest, "status": "source ended"})
                     return
                 time.sleep(0.003)
                 continue
@@ -293,7 +393,12 @@ class Live:
             ms["tracking"] = (time.perf_counter() - t0) * 1e3
             work = (seq, t_cap, frame, vpos, epoch, res, ms, t0, dropped)
             if self.pipeline:
-                q.put(work)                        # blocks only if the solver is 2 frames behind
+                while not self.stopping.is_set():  # waits only if the solver is 2 frames behind
+                    try:
+                        q.put(work, timeout=0.1)
+                        break
+                    except queue.Full:
+                        pass
             else:
                 finish(work)
 
@@ -338,8 +443,339 @@ class Live:
             self.latest = rec
 
 
+# ------------------------------------------------------------------ sessions
+POSE_MODELS = ("full", "heavy", "lite")
+SOLVERS = ("incremental", "window")     # incremental: ~0.6x the window solver's time, same quality
+HANDS = ("holistic", "none", "crops")
+LIVE_DIR = os.path.join(ROOT, "reviews", "live")
+ACTIVE = ("starting", "running", "stopping")
+
+
+class ApiError(Exception):
+    def __init__(self, msg, code=400):
+        super().__init__(msg)
+        self.code = code
+
+
+def probe_cameras():
+    """The camera indices that open and deliver a frame (probed once, at startup)."""
+    import glob
+    import re
+    idx = sorted(int(m.group(1)) for d in glob.glob("/dev/video*") if (m := re.fullmatch(r"/dev/video(\d+)", d)))
+    if not idx and sys.platform == "darwin":        # no /dev/video* there: try the first few
+        idx = [0, 1, 2]
+    out = []
+    # V4L2 by name on Linux: with the default backend a metadata node (/dev/video1 next to
+    # a webcam's /dev/video0) "opens" through a fallback backend that shows the same camera
+    backend = cv2.CAP_V4L2 if sys.platform.startswith("linux") else cv2.CAP_ANY
+    for i in idx:
+        cap = cv2.VideoCapture(i, backend)
+        try:
+            if cap.isOpened() and cap.read()[0]:
+                out.append(i)
+        finally:
+            cap.release()
+    return out
+
+
+def _libc():
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        import ctypes
+        return ctypes.CDLL("libc.so.6")
+    except OSError:
+        return None
+
+
+def limit_malloc_arenas(n=2):
+    """MediaPipe's landmarkers, created and closed once per session on several threads,
+    scatter freed memory over glibc's per-thread arenas: RSS grew ~400 MB a session (the
+    Python objects were gone). With 2 arenas and a trim after each session it stays flat
+    (8 tracker create/close cycles: 1.3 GB throughout). Call before the threads start."""
+    libc = _libc()
+    if libc is not None:
+        libc.mallopt(-8, n)                          # M_ARENA_MAX
+
+
+def malloc_trim():
+    libc = _libc()
+    if libc is not None:
+        libc.malloc_trim(0)
+
+
+def stock_videos():
+    d = os.path.join(ROOT, "stock_videos")
+    return sorted(os.path.join("stock_videos", f) for f in os.listdir(d) if f.lower().endswith(".mp4")) \
+        if os.path.isdir(d) else []
+
+
+def _percentile(xs, q):
+    return round(float(np.percentile(xs, q)), 1) if len(xs) else None
+
+
+def _source_label(cfg):
+    if cfg.get("video"):
+        return os.path.basename(cfg["video"])
+    return f"camera {cfg.get('camera', 0)}"
+
+
+class Session:
+    """One capture source + options + its own run folder reviews/live/<id>/ (config.json,
+    frames.jsonl, and summary.json once it has stopped)."""
+
+    def __init__(self, cfg, seq0):
+        self.cfg = cfg
+        base = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.id, k = base, 1
+        while os.path.exists(os.path.join(LIVE_DIR, self.id)):
+            k += 1
+            self.id = f"{base}-{k}"
+        self.run_dir = os.path.join(LIVE_DIR, self.id)
+        os.makedirs(self.run_dir)
+        self.started, self.ended, self.stopping = time.time(), None, False
+        json.dump({**cfg, "id": self.id, "started": dt.datetime.fromtimestamp(self.started).isoformat(timespec="seconds")},
+                  open(os.path.join(self.run_dir, "config.json"), "w"), indent=1)
+        self.cap = Capture(cfg["camera"], cfg["video"], cfg["fps"], cfg["max_side"], cfg["loop"], seq0)
+        self.live = Live(self.cap, cfg["fps"], self.run_dir, cfg["window"], cfg["hands"], not cfg["sequential"],
+                         cfg["pose_model"], cfg["solver"], cfg["pipeline"])
+        self.thread = threading.Thread(target=self.live.run, daemon=True, name="live")
+
+    def start(self):
+        self.cap.start()
+        self.thread.start()
+
+    def error(self):
+        return self.live.error or (self.cap.error if self.cap.done else None)
+
+    def status(self):
+        if self.ended is not None:
+            return "error" if self.error() else "stopped"
+        if self.stopping:
+            return "stopping"
+        if self.error():
+            return "error"
+        if not self.thread.is_alive():
+            return "ended"                           # the source ended (e.g. a camera unplugged)
+        return "running" if self.live.processed else "starting"
+
+    def stop(self, timeout=20.0):
+        """Stop the capture (camera released, ffmpeg killed) and the processing (solver
+        thread, FrameTracker closed), then write summary.json."""
+        if self.ended is not None:
+            return
+        self.stopping = True
+        self.cap.stopping.set()
+        self.live.stopping.set()
+        self.thread.join(timeout)
+        self.cap.join(timeout)
+        if self.thread.is_alive() or self.cap.is_alive():
+            print(f"[live] session {self.id}: threads still running after {timeout} s", flush=True)
+        self.ended = time.time()
+        json.dump(self.summary(), open(os.path.join(self.run_dir, "summary.json"), "w"), indent=1)
+
+    def summary(self):
+        lv = self.live
+        lat = list(lv.latencies)
+        span = (lv.t_last - lv.t_first) if lv.t_first is not None and lv.processed > 1 else None
+        return {"id": self.id, "status": self.status(), "error": self.error(),
+                "started": dt.datetime.fromtimestamp(self.started).isoformat(timespec="seconds"),
+                "source": _source_label(self.cfg),
+                "duration_s": round((self.ended or time.time()) - self.started, 1),
+                "processed": lv.processed, "dropped": lv.dropped,
+                "drop_pct": round(100.0 * lv.dropped / (lv.processed + lv.dropped), 1) if lv.processed else None,
+                "fps": round((lv.processed - 1) / span, 2) if span else None,
+                "latency_p50": _percentile(lat, 50), "latency_p95": _percentile(lat, 95),
+                "config": self.cfg}
+
+    def info(self):
+        return {**self.summary(), "run_dir": os.path.relpath(self.run_dir, ROOT),
+                "playback": self.cap.status() if self.cfg["video"] else None}
+
+
+_SUMMARY_CACHE = {}
+
+
+def run_summary(run_dir):
+    """A past run's summary: its summary.json, or (older runs, or a crash) worked out from
+    frames.jsonl, cached until the file changes."""
+    p = os.path.join(run_dir, "summary.json")
+    if os.path.exists(p):
+        try:
+            return json.load(open(p))
+        except ValueError:
+            pass
+    rid = os.path.basename(run_dir)
+    try:
+        cfg = json.load(open(os.path.join(run_dir, "config.json")))
+    except (OSError, ValueError):
+        cfg = {}
+    log = os.path.join(run_dir, "frames.jsonl")
+    try:
+        st = os.stat(log)
+        key = (st.st_size, st.st_mtime)
+    except OSError:
+        key = None
+    hit = _SUMMARY_CACHE.get(run_dir)
+    if hit and hit[0] == key:
+        return hit[1]
+    lat, n, dropped, t0, t1 = [], 0, 0, None, None
+    if key:
+        with open(log) as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                n += 1
+                lat.append(r.get("latency_ms", 0))
+                dropped = r.get("dropped", dropped)
+                t0 = r.get("t") if t0 is None else t0
+                t1 = r.get("t", t1)
+    try:
+        started = dt.datetime.strptime(rid[:15], "%Y%m%d-%H%M%S").isoformat(timespec="seconds")
+    except ValueError:
+        started = None
+    span = (t1 - t0) if n > 1 and t1 is not None and t0 is not None else None
+    out = {"id": rid, "status": "stopped", "error": None, "started": cfg.get("started", started),
+           "source": _source_label(cfg) if cfg else "?",
+           "duration_s": round(t1, 1) if t1 is not None else None,     # from the tracker start
+           "processed": n, "dropped": dropped,
+           "drop_pct": round(100.0 * dropped / (n + dropped), 1) if n else None,
+           "fps": round((n - 1) / span, 2) if span else None,
+           "latency_p50": _percentile(lat, 50), "latency_p95": _percentile(lat, 95), "config": cfg}
+    _SUMMARY_CACHE[run_dir] = (key, out)
+    return out
+
+
+class Manager:
+    """The server's sessions: at most one runs at a time; start / stop any number of times."""
+
+    def __init__(self, defaults, cameras):
+        self.defaults, self.cameras = defaults, cameras
+        self.op = threading.Lock()                   # serialises start and stop
+        self.current = None                          # the running session (or the one that failed)
+        self.last = None                             # the last one stopped
+        self.seq = 0                                 # frame numbers carry on across sessions
+        self.avatar = None                           # what Blender reported last (GET /avatar?...)
+
+    def live(self):
+        s = self.current
+        return s.live if s is not None else None
+
+    def config(self, q):
+        """A session config from query parameters (the CLI's options are the defaults)."""
+        d = self.defaults
+        g = lambda k, default=None: (q.get(k) or q.get(k.replace("_", "-")) or [default])[0]
+        flag = lambda v: str(v).lower() in ("1", "true", "on", "yes")
+        source = g("source") or ("video" if g("path") or g("video") else "camera")
+        cfg = {"source": source, "camera": None, "video": None}
+        try:
+            cfg["fps"] = float(g("fps", d["fps"]))
+            cfg["max_side"] = int(g("max_side", d["max_side"]))
+            cfg["window"] = float(g("window", d["window"]))
+        except ValueError as e:
+            raise ApiError(f"bad number: {e}")
+        if not 0 < cfg["fps"] <= 60:
+            raise ApiError("fps must be in (0, 60]")
+        cfg["pose_model"] = g("pose_model", d["pose_model"])
+        if cfg["pose_model"] not in POSE_MODELS:
+            raise ApiError(f"pose_model must be one of {', '.join(POSE_MODELS)}")
+        cfg["solver"] = g("solver", d["solver"])
+        if cfg["solver"] not in SOLVERS:
+            raise ApiError(f"solver must be one of {', '.join(SOLVERS)}")
+        cfg["hands"] = g("hands", d["hands"])
+        if cfg["hands"] not in HANDS:
+            raise ApiError(f"hands must be one of {', '.join(HANDS)}")
+        cfg["loop"] = flag(g("loop", d["loop"]))
+        cfg["sequential"] = flag(g("sequential", d["sequential"]))
+        cfg["pipeline"] = flag(g("pipeline", d["pipeline"]))
+        if source == "camera":
+            try:
+                cfg["camera"] = int(g("camera", 0))
+            except ValueError:
+                raise ApiError("camera must be an index (0, 1, ...)")
+        elif source == "video":
+            path = g("path") or g("video")
+            if not path:
+                raise ApiError("source=video needs path=FILE")
+            full = path if os.path.isabs(path) else os.path.join(ROOT, path)
+            if not os.path.isfile(full) and os.path.isfile(os.path.abspath(path)):
+                full = os.path.abspath(path)
+            if not os.path.isfile(full):
+                raise ApiError(f"no such video file: {path}")
+            cfg["video"] = os.path.abspath(full)
+        else:
+            raise ApiError("source must be camera or video")
+        return cfg
+
+    def start(self, cfg, wait=10.0):
+        with self.op:
+            s = self.current
+            if s is not None and s.status() in ACTIVE:
+                raise ApiError(f"session {s.id} is {s.status()}: stop it first (GET /session/stop)", 409)
+            if s is not None:                        # one that failed or ended: tidy it up
+                self._retire(s)
+            s = Session(cfg, self.seq)
+            self.current = s
+            s.start()
+            print(f"[live] session {s.id}: {_source_label(cfg)} at {cfg['fps']:g} fps -> {s.run_dir}", flush=True)
+            # wait until the source delivers (or fails), so a bad source is an error here
+            t_end = time.time() + wait
+            while s.cap.size is None and not s.cap.done and time.time() < t_end:
+                time.sleep(0.02)
+            if s.cap.done and s.cap.error:
+                self._retire(s)
+                self.current = None
+                raise ApiError(f"source failed: {s.cap.error}")
+            return s.info()
+
+    def _retire(self, s):
+        s.stop()
+        self.seq = max(self.seq, s.cap.seq)
+        self.last = s
+        import gc
+        gc.collect()
+        malloc_trim()                                # give the tracker's memory back (see limit_malloc_arenas)
+
+    def stop(self):
+        with self.op:
+            s = self.current
+            if s is None:
+                raise ApiError("no session is running", 409)
+            self._retire(s)
+            self.current = None
+            print(f"[live] session {s.id} stopped: {s.live.processed} frames", flush=True)
+            return s.info()
+
+    def state(self):
+        s = self.current
+        return {"status": s.status() if s is not None else "idle",
+                "session": s.info() if s is not None else None,
+                "last": self.last.summary() if self.last is not None else None,
+                "cameras": self.cameras, "videos": stock_videos(),
+                "defaults": {k: self.defaults[k] for k in ("fps", "pose_model", "hands", "loop", "solver")}}
+
+    def sessions(self, n=10):
+        cur = self.current
+        out = []
+        dirs = sorted((d for d in os.listdir(LIVE_DIR) if os.path.isdir(os.path.join(LIVE_DIR, d))), reverse=True) \
+            if os.path.isdir(LIVE_DIR) else []
+        for d in dirs[:n]:
+            if cur is not None and d == cur.id:
+                out.append(cur.summary())
+            else:
+                out.append(run_summary(os.path.join(LIVE_DIR, d)))
+        return out
+
+    def shutdown(self):
+        if self.current is not None:
+            with self.op:
+                self._retire(self.current)
+
+
 # ------------------------------------------------------------------ server
-def make_handler(live):
+def make_handler(mgr):
     page_path = os.path.join(HERE, "live_viewer.html")       # read per request: edits apply on reload
 
     class H(BaseHTTPRequestHandler):
@@ -354,22 +790,58 @@ def make_handler(live):
             self.end_headers()
             self.wfile.write(body)
 
+        def _json(self, obj, code=200):
+            return self._send(json.dumps(obj).encode(), "application/json", code)
+
         def do_GET(self):
             u = urllib.parse.urlparse(self.path)
-            if u.path in ("/", "/index.html"):
+            q = urllib.parse.parse_qs(u.query)
+            try:
+                return self._route(u.path, q)
+            except ApiError as e:
+                return self._json({"error": str(e)}, e.code)
+            except (ValueError, KeyError) as e:
+                return self._json({"error": f"bad request: {e}"}, 400)
+
+        do_POST = do_GET
+
+        def _route(self, path, q):
+            if path in ("/", "/index.html"):
                 return self._send(open(page_path, "rb").read(), "text/html; charset=utf-8")
-            if u.path == "/frame.json":
+            # ---- sessions
+            if path == "/session/start":
+                return self._json(mgr.start(mgr.config(q)))
+            if path == "/session/stop":
+                return self._json(mgr.stop())
+            if path == "/session.json":
+                return self._json(mgr.state())
+            if path == "/sessions.json":
+                return self._json(mgr.sessions(int(q.get("n", ["10"])[0])))
+            # ---- the current session's frames
+            s = mgr.current
+            live = s.live if s is not None else None
+            if path == "/frame.json":
+                if live is None:
+                    return self._json({"status": "idle"})
                 with live.lock:
                     rec = dict(live.latest)
+                st = s.status()
+                if st == "error":
+                    rec.update(status="error", error=s.error())
+                elif st != "running":                # starting / stopping / ended
+                    rec["status"] = st
                 rec["source"] = live.cap.status()
-                av = live.avatar
-                if av is not None:
-                    rec["avatar"] = {**av, "frames_behind": rec.get("frame", 0) - av["frame"],
+                rec["session"] = s.id
+                av = mgr.avatar
+                if av is not None and "frame" in rec:
+                    rec["avatar"] = {**av, "frames_behind": rec["frame"] - av["frame"],
                                      "age_ms": round((time.time() - av["at"]) * 1e3)}
-                return self._send(json.dumps(rec).encode(), "application/json")
-            if u.path == "/window.npz":
+                return self._json(rec)
+            if path == "/window.npz":
                 # the last few seconds of solved frames, as a take (for the Blender live link)
-                after = int(urllib.parse.parse_qs(u.query).get("after", ["-1"])[0])
+                after = int(q.get("after", ["-1"])[0])
+                if live is None:
+                    return self._send(b"", "application/octet-stream", 204)
                 with live.lock:
                     if not live.take_frames or live.take_seq <= after:
                         return self._send(b"", "application/octet-stream", 204)
@@ -380,44 +852,50 @@ def make_handler(live):
                 bio = io.BytesIO()
                 np.savez(bio, **take)
                 return self._send(bio.getvalue(), "application/octet-stream")
-            if u.path == "/avatar":
+            if path == "/avatar":
                 # Blender reports what it showed: frame, retarget ms
-                q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
-                with live.lock:
-                    live.avatar = {"frame": int(q.get("frame", -1)), "retarget_ms": float(q.get("ms", 0)),
-                                   "at": time.time()}
+                a = {k: v[0] for k, v in q.items()}
+                mgr.avatar = {"frame": int(a.get("frame", -1)), "retarget_ms": float(a.get("ms", 0)),
+                              "at": time.time()}
                 return self._send(b"{}", "application/json")
-            if u.path == "/control":
-                q = urllib.parse.parse_qs(u.query)
+            if path == "/control":
+                if live is None:
+                    raise ApiError("no session is running", 409)
                 out = live.cap.control(q.get("action", [""])[0], q.get("value", [None])[0])
-                return self._send(json.dumps(out).encode(), "application/json", 400 if "error" in out else 200)
-            if u.path == "/frame.jpg":
-                with live.lock:
-                    jpg = live.jpg
+                return self._json(out, 400 if "error" in out else 200)
+            if path == "/frame.jpg":
+                jpg = None
+                if live is not None:
+                    with live.lock:
+                        jpg = live.jpg
                 return self._send(jpg, "image/jpeg") if jpg else self._send(b"no frame yet", "text/plain", 503)
-            if u.path == "/history.json":
-                n = int(urllib.parse.parse_qs(u.query).get("n", ["50"])[0])
+            if path == "/history.json":
+                n = int(q.get("n", ["50"])[0])
+                if live is None:
+                    return self._json([])
                 with live.lock:
-                    body = json.dumps(list(live.history)[-n:]).encode()
-                return self._send(body, "application/json")
+                    body = list(live.history)[-n:]
+                return self._json(body)
             self._send(b"not found", "text/plain", 404)
     return H
 
 
 def main():
     ap = argparse.ArgumentParser(prog="mocap.live", description=__doc__.split("\n")[0])
-    ap.add_argument("--camera", type=int, default=0)
-    ap.add_argument("--video", help="play a video file as the camera instead")
-    ap.add_argument("--loop", action="store_true", help="with --video: start over at the end")
+    ap.add_argument("--camera", type=int, help="start a session on this webcam right away")
+    ap.add_argument("--video", help="start a session playing this video file as the camera right away")
+    ap.add_argument("--loop", action="store_true", help="videos: start over at the end")
     ap.add_argument("--fps", type=float, default=10.0)
     ap.add_argument("--max-side", type=int, default=1280)
     ap.add_argument("--window", type=float, default=3.0, help="seconds of history the causal solver re-solves")
-    ap.add_argument("--hands", default="holistic", choices=["holistic", "none", "crops"],
+    ap.add_argument("--hands", default="holistic", choices=list(HANDS),
                     help="MediaPipe hands: holistic (default), none = RTMW3D's hands only (saves ~42 ms, "
                          "but 3D finger curl is much further from offline), crops (slower, finds fewer)")
-    ap.add_argument("--pose-model", default="full", choices=["full", "heavy", "lite"],
+    ap.add_argument("--pose-model", default="full", choices=list(POSE_MODELS),
                     help="MediaPipe pose model. full (default live): 25 ms vs heavy's 60 on the 2070's CPU, "
                          "as close to SAM 3D Body as heavy (8 clips)")
+    ap.add_argument("--solver", default="incremental", choices=list(SOLVERS),
+                    help="incremental (default): running state, ~0.6x the time of window (re-solve 3 s per frame)")
     ap.add_argument("--sequential", action="store_true",
                     help="run the trackers one after another (as offline) instead of on threads")
     ap.add_argument("--no-pipeline", action="store_true",
@@ -425,20 +903,30 @@ def main():
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--host", default="127.0.0.1")
     a = ap.parse_args()
-    run = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    run_dir = os.path.join(ROOT, "reviews", "live", run)
-    os.makedirs(run_dir, exist_ok=True)
-    json.dump(vars(a), open(os.path.join(run_dir, "config.json"), "w"), indent=1)
-    cap = Capture(a.camera, a.video, a.fps, a.max_side, a.loop)
-    cap.start()
-    live = Live(cap, a.fps, run_dir, a.window, a.hands, not a.sequential, a.pose_model, not a.no_pipeline)
-    threading.Thread(target=live.run, daemon=True).start()
-    srv = ThreadingHTTPServer((a.host, a.port), make_handler(live))
-    print(f"[live] http://{a.host}:{a.port}  (frames.json log: {run_dir})", flush=True)
+    limit_malloc_arenas()
+    defaults = {"fps": a.fps, "max_side": a.max_side, "window": a.window, "hands": a.hands,
+                "pose_model": a.pose_model, "loop": a.loop, "sequential": a.sequential, "pipeline": not a.no_pipeline,
+                "solver": a.solver}
+    os.makedirs(LIVE_DIR, exist_ok=True)
+    cameras = probe_cameras()
+    print(f"[live] cameras that open: {cameras or 'none'}", flush=True)
+    mgr = Manager(defaults, cameras)
+    srv = ThreadingHTTPServer((a.host, a.port), make_handler(mgr))
+    if a.video or a.camera is not None:
+        q = {"source": ["video" if a.video else "camera"], "path": [a.video] if a.video else [],
+             "camera": [str(a.camera if a.camera is not None else 0)]}
+        try:
+            mgr.start(mgr.config(q))
+        except ApiError as e:
+            print(f"[live] could not start the session: {e}", flush=True)
+    print(f"[live] http://{a.host}:{a.port}  ({'session ' + mgr.current.id if mgr.current else 'idle: start a session on the page'})",
+          flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        mgr.shutdown()
 
 
 if __name__ == "__main__":

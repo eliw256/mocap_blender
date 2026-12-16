@@ -325,6 +325,18 @@ def apply_sam3d(trk, sam, log=print):
     return trk
 
 
+HAND_CALIB_DEG = float(os.environ.get("MOCAP_HAND_CALIB_DEG", "80"))   # tracked wrist vs. arm-based guess
+HAND_SPIKE_DEG = float(os.environ.get("MOCAP_HAND_SPIKE_DEG", "40"))   # tracked wrist vs. its smooth curve
+# Which hand readings must pass the wrist-angle gates (vs. the arm, vs. a smooth curve):
+# "all" or only the backup "fills" (RTMW3D, SAM 3D Body). Offline keeps "all": at 30 fps with
+# look-ahead smoothing the gates cost little and dropping them made 8% of seen frames turn
+# faster than 900 deg/s. Live (incremental.py) uses "fills": at 10 fps the gates threw away
+# a third of the clearly seen hands (finger error 0.18 -> 0.09 without them).
+HAND_GATE = os.environ.get("MOCAP_HAND_GATE", "all")
+HAND_GATE_LIVE = os.environ.get("MOCAP_HAND_GATE_LIVE", "fills")
+CONFIRM_TURNS = os.environ.get("MOCAP_CONFIRM_TURNS", "half")         # live wrist turns > 900 deg/s: half|hold|off
+UNMIRROR_HANDS = os.environ.get("MOCAP_UNMIRROR_HANDS", "1") == "1"   # 0 = old behaviour (for A/B)
+
 ANCHOR_W = 5.0          # cost of a depth reading that disagrees with a SAM anchor frame
 ANCHOR_TRUST_MP = 0.1   # with anchors, how much the depth fixer still trusts MediaPipe's own sign
 ANCHOR_CALIBRATE = os.environ.get("MOCAP_ANCHOR_CAL", "0") == "1"   # bone lengths, metres-per-pixel from anchors (more accurate, less clean)
@@ -876,6 +888,39 @@ def pose_hand_frame(P, side, jconf=None):
     return frame_from_axes(y, x)
 
 
+def hand_plausible(h, side):
+    """(..., 21, 3) hands in Blender axes -> (...,) bool: thumb on the thumb side,
+    fingers not bent backwards, no fingertip 3 palm lengths from the wrist. RTMW's hand,
+    when small in the image, can be mostly depth noise around a tiny palm (seen live:
+    fingertips 8 palms out, aist2_JS_sBM_c04)."""
+    h = np.nan_to_num(np.asarray(h, np.float64))
+    R_ = hand_frame(h)
+    lc = np.einsum("...ji,...kj->...ki", R_, h - h[..., :1, :])
+    pl = np.linalg.norm(lc[..., 9, :], axis=-1) + 1e-9
+    reach = np.linalg.norm(lc[..., [4, 8, 12, 16, 20], :], axis=-1).max(-1) / pl
+    sign = -1.0 if side == 0 else 1.0
+    return (lc[..., 4, 0] / pl > -0.05) & (sign * lc[..., [8, 12, 16, 20], 2].mean(-1) / pl > -0.12) & (reach < 3.0)
+
+
+def unmirror_hands(h, side):
+    """Repair depth-mirrored hands instead of throwing them away.
+
+    A single camera can't tell a hand from its mirror image in depth (palm toward vs.
+    away from the camera): both look the same in the picture. MediaPipe picks the wrong
+    one often enough that 28% of its hands on the 30 cached clips failed the plausibility
+    test (thumb on the pinky side, fingers bent backwards), and the solver dropped them for
+    a guessed relaxed hand - which then disagreed with what the camera saw. 69% of those
+    pass once their depth is mirrored, and the mirrored hand still matches the picture
+    exactly. Frames already plausible, or still implausible mirrored, are left alone.
+    Returns (hands, mask of repaired frames)."""
+    h = np.asarray(h, np.float64)
+    m = h.copy()
+    m[..., 1] = 2 * m[..., :1, 1] - m[..., 1]          # mirror depth (Blender y) about the wrist
+    fin = np.isfinite(h[..., 0, 0])
+    fix = fin & ~hand_plausible(h, side) & hand_plausible(m, side)
+    return np.where(fix[..., None, None], m, h), fix
+
+
 def solve_hands(trk, body, fps, log=print, jconf=None):
     n = len(trk["hand_world"])
     quats = np.zeros((n, 2, 4))
@@ -897,24 +942,21 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
     for side in (0, 1):
         hw = mp_to_blender(trk["hand_world"][:, side].astype(np.float64))
         valid = ~np.isnan(hw[:, 0, 0])
-        palm_sign_ = -1.0 if side == 0 else 1.0
 
         def plausible(h):
-            R_ = hand_frame(np.nan_to_num(h))
-            lc = np.einsum("nji,nkj->nki", R_, np.nan_to_num(h) - np.nan_to_num(h)[:, :1])
-            pl = np.linalg.norm(lc[:, 9], axis=1) + 1e-9
-            # and in proportion: no fingertip is 3 palm lengths from the wrist. RTMW's hand,
-            # when small in the image, can be mostly depth noise around a tiny palm (seen
-            # live: fingertips 8 palms out, aist2_JS_sBM_c04)
-            reach = np.linalg.norm(lc[:, [4, 8, 12, 16, 20]], axis=-1).max(1) / pl
-            return (lc[:, 4, 0] / pl > -0.05) & (palm_sign_ * lc[:, [8, 12, 16, 20], 2].mean(1) / pl > -0.12) \
-                & (reach < 3.0)
+            return hand_plausible(h, side)
+        if UNMIRROR_HANDS:
+            hw, fixed = unmirror_hands(hw, side)
+            if fixed.any():
+                log(f"[solve] hand {'LR'[side]}: {int(fixed.sum())} depth-mirrored MediaPipe hands repaired")
         if have_rtm:
             k0 = 91 if side == 0 else 112
             hr = rtm[:, k0:k0 + 21].astype(np.float64)
             sc = np.nan_to_num(hr[:, :, 3]).mean(1)
             hw_r = np.stack([hr[:, :, 0] * mpp[:, None], hr[:, :, 2], -hr[:, :, 1] * mpp[:, None]], -1)
             hw_r = hw_r - hw_r[:, :1]
+            if UNMIRROR_HANDS:
+                hw_r = unmirror_hands(hw_r, side)[0]
             ok_r = (sc > 0.55) & ~np.isnan(hw_r[:, 0, 0]) & plausible(hw_r)
             ok_m = valid & plausible(hw)
             use_r = ok_r & ~ok_m
@@ -926,6 +968,8 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
         sh = trk.get("sam_hands")
         if sh is not None:
             hw_s = mp_to_blender(sh[:, side].astype(np.float64))
+            if UNMIRROR_HANDS:
+                hw_s = unmirror_hands(hw_s, side)[0]
             ok_s = ~np.isnan(hw_s[:, 0, 0]) & plausible(hw_s)
             use_s = ok_s & ~valid
             if use_s.any():
@@ -947,6 +991,11 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
             curl = palm_sign * loc_raw[:, [8, 12, 16, 20], 2].mean(1) / palm
             curl_ok = curl > -0.12
             ok = valid & thumb_ok & curl_ok
+            # with HAND_GATE == "fills", MediaPipe's own hands (mirror-repaired above) are
+            # kept even when the wrist turns far or fast; only the backup fills (RTMW3D,
+            # SAM 3D Body: small, partly hidden hands) must agree with the arm and with
+            # their neighbours
+            exempt = ~rtm_src[side] if HAND_GATE == "fills" else np.zeros(n, bool)
             q_raw = mat_to_quat(R_raw)
             q_off = np.array([1.0, 0, 0, 0])
             for _ in range(2):               # calibrate, reject disagreeing frames, repeat
@@ -955,12 +1004,12 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
                 rel = quat_mul(quat_conj(q_pose[ok]), q_raw[ok])
                 q_off = average_quat(make_continuous(rel))
                 q_fb_ = quat_mul(q_pose, np.broadcast_to(q_off, q_pose.shape))
-                ok = ok & (np.degrees(quat_angle(q_fb_, q_raw)) < 80)
+                ok = ok & ((np.degrees(quat_angle(q_fb_, q_raw)) < HAND_CALIB_DEG) | exempt)
             # temporal spikes: far from a smooth curve through the accepted frames
             if ok.sum() >= 5:
                 qs = make_continuous(fill_gaps(make_continuous(np.where(ok[:, None], q_raw, np.nan)), ok))
                 ref = normalize(gauss_smooth(qs, 2.0, fps))
-                ok = ok & (np.degrees(quat_angle(ref, q_raw)) < 40)
+                ok = ok & ((np.degrees(quat_angle(ref, q_raw)) < HAND_SPIKE_DEG) | exempt)
             rejected = int(valid.sum() - ok.sum())
             valid = ok
         if valid.sum() >= 3:
@@ -1116,7 +1165,48 @@ def blink_events(raw2, valid, fps, out, idx, log=print):
     return np.stack([wl, wr], 1)
 
 
-def solve_face(trk, fps, seed=0, log=print):
+def blink_causal(raw2, valid, fps):
+    """Eyelids for a live (zero-lag) solve: every frame decided from that frame and the
+    ones before it, so the newest frame of a window is final when it is shown.
+
+    blink_events() needs the far side of a blink (the eye opening again) before it can
+    call it one, which a zero-lag solver never has: live, the avatar never blinked (0 of
+    29 true blinks on the close-up clips). Here a frame is 'closing' when the tracker's
+    eye-closed value stands out from the eye's own recent resting level (the 25th
+    percentile of the last 1.5 s) and is high in absolute terms. The lid shuts on the
+    first such frame and opens again when the value drops. A closure that lasts past
+    0.4 s is not a blink but a squint or a laugh: the lid eases open again (the squint
+    shapes take it over) unless the eye reads almost fully shut. Both eyes blink
+    together. Returns (lid (n, 2), squint (n,))."""
+    n = len(raw2)
+    r = np.where(valid, raw2.mean(1), np.nan)
+    w = max(3, int(round(1.5 * fps)))
+    hold = max(1, int(round(0.4 * fps)))
+    lid = np.zeros(n)
+    base = np.zeros(n)
+    run = 0
+    last = np.nan
+    for i in range(n):
+        past = r[max(0, i - w):i]
+        past = past[np.isfinite(past)]
+        b = float(np.percentile(past, 25)) if len(past) >= 3 else 0.15
+        base[i] = b
+        x = r[i] if np.isfinite(r[i]) else last
+        if not np.isfinite(x):
+            run = 0
+            continue
+        last = x
+        closing = (x - b > 0.2) and (x > 0.35)
+        run = run + 1 if closing else 0
+        if closing:
+            lid[i] = 1.0 if run <= hold else max(smoothstep(0.82, 0.95, x), 1.0 - (run - hold) / max(1, hold))
+        elif i > 0 and lid[i - 1] > 0.5:
+            lid[i] = 0.35                    # opening: one frame half-open
+    squint = np.clip(smoothstep(0.35, 0.85, base) * 0.7, 0, 0.7)
+    return np.stack([lid, lid], 1), squint
+
+
+def solve_face(trk, fps, seed=0, log=print, causal=False):
     from .track import ARKIT
     bs = trk["face_bs"].astype(np.float64)
     n = len(bs)
@@ -1137,7 +1227,13 @@ def solve_face(trk, fps, seed=0, log=print):
     other = [i for i in range(len(ARKIT)) if i not in blink_i]
     out = np.zeros_like(bs)
     out[:, other] = lowpass(bs[:, other], prm.get("face.hz"), fps)
-    out[:, blink_i] = blink_events(bs[:, blink_i], valid, fps, out, idx, log)
+    if causal:                    # live, zero lag: the newest frame must be final
+        lid, sq = blink_causal(bs[:, blink_i], valid, fps)
+        out[:, blink_i] = lid
+        for k in ("eyeSquintLeft", "eyeSquintRight"):
+            out[:, idx[k]] = np.maximum(out[:, idx[k]], sq)
+    else:
+        out[:, blink_i] = blink_events(bs[:, blink_i], valid, fps, out, idx, log)
 
     # When the face is hidden for a while (hair, turned away), add natural blinks so
     # the avatar doesn't stare: every 2.5-5.5 s, ~150 ms each.

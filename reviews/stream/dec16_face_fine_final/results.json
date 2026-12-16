@@ -1,0 +1,6734 @@
+{
+ "config": {
+  "name": "dec16_face_fine_final",
+  "when": "2026-12-16 00:43",
+  "solver": "incremental (zero lag, history 3 s, other stages on 1.5 s)",
+  "sam3d": "none",
+  "fps": [
+   10.0
+  ],
+  "clips": [
+   "aist2_BR_sBM_c01",
+   "aist2_BR_sFM_c01",
+   "aist2_HO_sFM_c01",
+   "aist2_HO_sFM_c03",
+   "aist2_JB_sFM_c04",
+   "aist2_JS_sBM_c01",
+   "aist2_JS_sBM_c04",
+   "aist2_KR_sFM_c01",
+   "aist2_KR_sFM_c07",
+   "aist2_LH_sBM_c01",
+   "aist2_LO_sBM_c01",
+   "aist2_MH_sBM_c03",
+   "aist2_MH_sFM_c05",
+   "aist2_PO_sFM_c05",
+   "aist2_WA_sBM_c01",
+   "aist_BR_basic",
+   "aist_HO_basic",
+   "aist_JB_basic",
+   "aist_JS_adv",
+   "aist_KR_basic",
+   "aist_LH_adv",
+   "aist_LO_basic",
+   "aist_MH_adv",
+   "aist_PO_basic",
+   "aist_WA_adv",
+   "dance",
+   "excited",
+   "expressions",
+   "phone",
+   "winner"
+  ],
+  "argv": [
+   "--solver",
+   "incremental",
+   "--jobs",
+   "5",
+   "--workers",
+   "2",
+   "--name",
+   "dec16_face_fine_final"
+  ],
+  "params": null,
+  "causal_retarget": 3.0,
+  "note": "5 clips in parallel: compute times are not trustworthy"
+ },
+ "results": [
+  {
+   "clip": "aist2_BR_sBM_c01",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 107,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.569356001535198,
+    "p95": 20.802102400557487,
+    "max": 21.293726000294555
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 27.767804850423463,
+     "body_deg_p95": 67.02030488443003,
+     "limb_deg": 16.210398496962064,
+     "limb_depth_wrong": 0.07214428857715431,
+     "depth_wrong": 0.23671875,
+     "root_cm": 12.55615209110599,
+     "head_deg": 0.8121884384613528,
+     "face": 0.010820445604622364,
+     "hand_curl": 0.12706490477967516
+    },
+    "live": {
+     "body_deg": 27.212338859509345,
+     "body_deg_p95": 65.27465116984278,
+     "limb_deg": 16.722729599038715,
+     "limb_depth_wrong": 0.08817635270541083,
+     "depth_wrong": 0.2328125,
+     "root_cm": 11.166395518323897,
+     "head_deg": 0.7104076422303683,
+     "face": 0.015029474161565304,
+     "hand_curl": 0.12556312684763254
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 11.067056097227269,
+     "fid_motion": 0.17476862118963543,
+     "fid_face": 0.01831192435327101,
+     "fid_hand": 0.1164978954654279
+    },
+    "offline": {
+     "fid_body": 4.6798149479635445,
+     "fid_motion": 0.10903692357663985,
+     "fid_face": 0.009147596415158612,
+     "fid_hand": 0.10200002673962878
+    },
+    "live": {
+     "fid_body": 3.5183945835113595,
+     "fid_motion": 0.08133427418217665,
+     "fid_face": 0.00963929493953677,
+     "fid_hand": 0.027877593422586278
+    }
+   },
+   "sk": {
+    "cost": 1.137645387500049,
+    "terms": {
+     "pops": 0.6259631163439837,
+     "jitter": 0.403507045675029,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.10817522548103624
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 5.703867964224969,
+     "p95": 14.272384169724
+    },
+    "dev_self": 2.572898221806116e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1565133286812654,
+      "finger_p90": 0.31261641188336636,
+      "tracked": 0.7401315789473685,
+      "finger_jit": 0.026086965635673386,
+      "hand_frames": 304,
+      "spin_seen": 0.004048582995951417,
+      "spin_hidden": 0.010714285714285714,
+      "wrist_pops": 0.17891571936988182
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.22329350627552852,
+      "finger_p90": 0.41104357320177304,
+      "tracked": 0.5760869565217391,
+      "finger_jit": 0.013414760795095099,
+      "hand_frames": 92,
+      "spin_seen": 0.01639344262295082,
+      "spin_hidden": 0.013513513513513514,
+      "wrist_pops": 0.5608937200214114
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.15337819310869577,
+      "finger_p90": 0.32613069995860416,
+      "tracked": 0.9130434782608695,
+      "finger_jit": 0.022922006726698446,
+      "hand_frames": 92,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.6311369506531069
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.07862399296993995
+     }
+    }
+   },
+   "delay_ms_p95": 20.802102400557487,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.4,
+      "jitter": 0.2,
+      "foot_slide": 0.4,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 5.225279991689816,
+      "jitter": 0.1487246405053609,
+      "foot_slide": 0.058340114454009585,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.12145556509494781,
+      "fid_body": 11.067056097227269,
+      "fid_motion": 0.17476862118963543,
+      "fid_face": 0.01831192435327101,
+      "fid_hand": 0.1164978954654279
+     }
+    },
+    "offline": {
+     "cost": 1.5801274433338919,
+     "terms": {
+      "pops": 0.9290515177475983,
+      "jitter": 0.27106014431828246,
+      "foot_slide": 0.2540439837830048,
+      "floor": 0.034761766663619444,
+      "hand_head": 0.09121003082138682,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 12.136385767338954,
+      "jitter": 0.20156661259533903,
+      "foot_slide": 0.037052387725632636,
+      "floor": 0.0005793627777269907,
+      "levitate": 0.0,
+      "hand_head": 0.0009121003082138683,
+      "jump_height": 0.18165922164916992,
+      "fid_body": 4.6798149479635445,
+      "fid_motion": 0.10903692357663985,
+      "fid_face": 0.009147596415158612,
+      "fid_hand": 0.10200002673962878
+     }
+    },
+    "live": {
+     "cost": 5.101874138376072,
+     "terms": {
+      "pops": 0.8662826182663995,
+      "jitter": 0.26244018049511136,
+      "foot_slide": 3.82388405137847,
+      "floor": 0.03189347333141736,
+      "hand_head": 0.11737381490467383,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.31642308094021,
+      "jitter": 0.19515660749148733,
+      "foot_slide": 0.5577145830407045,
+      "floor": 0.000531557888856956,
+      "levitate": 0.0,
+      "hand_head": 0.0011737381490467382,
+      "jump_height": 0.2788045108318329,
+      "fid_body": 3.5183945835113595,
+      "fid_motion": 0.08133427418217665,
+      "fid_face": 0.00963929493953677,
+      "fid_hand": 0.027877593422586278
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_HO_sFM_c03",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 17.681883000477683,
+    "p95": 20.068011149851372,
+    "max": 20.954720999725396
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 28.2205542938008,
+     "body_deg_p95": 79.29161045258712,
+     "limb_deg": 20.483889424345676,
+     "limb_depth_wrong": 0.19908466819221968,
+     "depth_wrong": 0.26860254083484575,
+     "root_cm": 35.56518716040566,
+     "head_deg": 15.593391777987172,
+     "face": 0.02608041651546955,
+     "hand_curl": 0.29375296118542876
+    },
+    "live": {
+     "body_deg": 28.48576430289537,
+     "body_deg_p95": 82.9669111425196,
+     "limb_deg": 21.302698488321504,
+     "limb_depth_wrong": 0.21739130434782608,
+     "depth_wrong": 0.28039927404718695,
+     "root_cm": 142.59922877597228,
+     "head_deg": 29.482580854039284,
+     "face": 0.04748854413628578,
+     "hand_curl": 0.2906473751545714
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 6.600357871239317,
+     "fid_hand": 0.2047599076071553
+    },
+    "offline": {
+     "fid_body": 4.035191824206612,
+     "fid_hand": 0.1810083609711593
+    },
+    "live": {
+     "fid_body": 3.094565157875388,
+     "fid_hand": 0.06094066799407628
+    }
+   },
+   "sk": {
+    "cost": 0.9457138054848467,
+    "terms": {
+     "pops": 0.5888500497451633,
+     "jitter": 0.35686375573968343,
+     "fid_body": 0.0,
+     "fid_hand": 0.0,
+     "jump_height": 0.0
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 9.744480055568978,
+     "p95": 29.870508887529716
+    },
+    "dev_self": 2.8144045445500817e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.22351463016362744,
+      "finger_p90": 0.38061790039139165,
+      "tracked": 0.35555555555555557,
+      "finger_jit": 0.0274685906348256,
+      "hand_frames": 45,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0031201248049922,
+      "wrist_pops": 0.029595088038308764
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.22185274742644187,
+      "finger_p90": 0.3538907738145807,
+      "tracked": 0.3,
+      "finger_jit": NaN,
+      "hand_frames": 10,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.019801980198019802,
+      "wrist_pops": 0.2813437171074256
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.16239539877131817,
+      "finger_p90": 0.2676219437584961,
+      "tracked": 1.0,
+      "finger_jit": NaN,
+      "hand_frames": 10,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.7967966845692375
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.06193508069729138
+     }
+    }
+   },
+   "delay_ms_p95": 20.068011149851372,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.4,
+      "jitter": 0.2,
+      "foot_slide": 0.4,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 5.048819658441019,
+      "jitter": 0.09770509322657478,
+      "foot_slide": 0.6161411097460555,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.11877074837684631,
+      "fid_body": 6.600357871239317,
+      "fid_hand": 0.2047599076071553
+     }
+    },
+    "offline": {
+     "cost": 2.229585348508893,
+     "terms": {
+      "pops": 1.050655051070621,
+      "jitter": 0.32746065131515395,
+      "foot_slide": 0.8416952354465519,
+      "floor": 0.0,
+      "hand_head": 0.00977441067656627,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 13.26141969021426,
+      "jitter": 0.15997286732391006,
+      "foot_slide": 1.2965075910900148,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 9.774410676566271e-05,
+      "jump_height": 0.11048370599746704,
+      "fid_body": 4.035191824206612,
+      "fid_hand": 0.1810083609711593
+     }
+    },
+    "live": {
+     "cost": 3.3665490532782862,
+     "terms": {
+      "pops": 0.9463697263709792,
+      "jitter": 0.41896467406177473,
+      "foot_slide": 1.641388711439038,
+      "floor": 0.29472619311229603,
+      "hand_head": 0.06509974829419825,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.945125196638118,
+      "jitter": 0.20467491268923607,
+      "foot_slide": 2.5283176554767426,
+      "floor": 0.004912103218538267,
+      "levitate": 0.0,
+      "hand_head": 0.0006509974829419825,
+      "jump_height": 0.1523604542016983,
+      "fid_body": 3.094565157875388,
+      "fid_hand": 0.06094066799407628
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_BR_sFM_c01",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.98264699957508,
+    "p95": 27.3627649026821,
+    "max": 64.94800500149722
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 25.73862434604509,
+     "body_deg_p95": 67.80787614933925,
+     "limb_deg": 16.91218169089662,
+     "limb_depth_wrong": 0.18091451292246521,
+     "depth_wrong": 0.24936386768447838,
+     "root_cm": 56.23276248252221,
+     "head_deg": 8.899179217580013,
+     "face": 0.026356982067227364,
+     "hand_curl": 0.14524574958311554
+    },
+    "live": {
+     "body_deg": 26.800346276617116,
+     "body_deg_p95": 67.05473281168126,
+     "limb_deg": 19.626334015126,
+     "limb_depth_wrong": 0.18886679920477137,
+     "depth_wrong": 0.26293469041560646,
+     "root_cm": 139.37298065869894,
+     "head_deg": 26.469670095203806,
+     "face": 0.036915481090545654,
+     "hand_curl": 0.1362999878836804
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 7.234328034678173,
+     "fid_motion": 0.1770468119151889,
+     "fid_face": 0.03059331955937562,
+     "fid_hand": 0.12678731199769536
+    },
+    "offline": {
+     "fid_body": 6.726499726637406,
+     "fid_motion": 0.11899036142786723,
+     "fid_face": 0.01695184832310348,
+     "fid_hand": 0.09381611614604911
+    },
+    "live": {
+     "fid_body": 7.431388839714767,
+     "fid_motion": 0.14041934331726302,
+     "fid_face": 0.01421273277640711,
+     "fid_hand": 0.020307491078509734
+    }
+   },
+   "sk": {
+    "cost": 1.6329011961085946,
+    "terms": {
+     "pops": 0.6158093321940766,
+     "jitter": 0.38615357327456395,
+     "fid_body": 0.3305714050869607,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.3003668855529934
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 11.415059473414,
+     "p95": 48.92697478412167
+    },
+    "dev_self": 2.7878776960727215e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1378111529101036,
+      "finger_p90": 0.2707168575097162,
+      "tracked": 0.7668711656441718,
+      "finger_jit": 0.03711101901034581,
+      "hand_frames": 489,
+      "spin_seen": 0.0024271844660194173,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.13005316232053798
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14397568422125917,
+      "finger_p90": 0.3003750917418987,
+      "tracked": 0.7449664429530202,
+      "finger_jit": 0.020154338224655153,
+      "hand_frames": 149,
+      "spin_seen": 0.02586206896551724,
+      "spin_hidden": 0.075,
+      "wrist_pops": 0.5525226551465939
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.11024166843653749,
+      "finger_p90": 0.22943363950135837,
+      "tracked": 0.9798657718120806,
+      "finger_jit": 0.03842510488481246,
+      "hand_frames": 149,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.6395099362437774
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.07457510864180254
+     }
+    }
+   },
+   "delay_ms_p95": 27.3627649026821,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.39903607322014634,
+      "jitter": 0.19951803661007317,
+      "foot_slide": 0.39903607322014634,
+      "floor": 0.0024098169496340866,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 6.716429639276769,
+      "jitter": 0.12938952706595042,
+      "foot_slide": 0.5598445315905691,
+      "floor": 4.026063659169651e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.12201565504074097,
+      "fid_body": 7.234328034678173,
+      "fid_motion": 0.1770468119151889,
+      "fid_face": 0.03059331955937562,
+      "fid_hand": 0.12678731199769536
+     }
+    },
+    "offline": {
+     "cost": 1.077641555779034,
+     "terms": {
+      "pops": 0.6938073313414587,
+      "jitter": 0.26629320653675415,
+      "foot_slide": 0.1016155039199882,
+      "floor": 0.01592551398083286,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.67791194055391,
+      "jitter": 0.17269392101128211,
+      "foot_slide": 0.14256576788996245,
+      "floor": 0.00026606640434479937,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.1872161477804184,
+      "fid_body": 6.726499726637406,
+      "fid_motion": 0.11899036142786723,
+      "fid_face": 0.01695184832310348,
+      "fid_hand": 0.09381611614604911
+     }
+    },
+    "live": {
+     "cost": 1.1845163999580672,
+     "terms": {
+      "pops": 0.5864728356660072,
+      "jitter": 0.2512628319740983,
+      "foot_slide": 0.34298191898603286,
+      "floor": 0.003798813331928779,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 9.871296858729698,
+      "jitter": 0.16294656638946975,
+      "foot_slide": 0.48120098573853864,
+      "floor": 6.346649817518279e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.16938990354537964,
+      "fid_body": 7.431388839714767,
+      "fid_motion": 0.14041934331726302,
+      "fid_face": 0.01421273277640711,
+      "fid_hand": 0.020307491078509734
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_JB_sFM_c04",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.431153997880756,
+    "p95": 21.581051199427744,
+    "max": 38.56145300233038
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 33.15449725242034,
+     "body_deg_p95": 99.37541914354134,
+     "limb_deg": 21.938482852952898,
+     "limb_depth_wrong": 0.21414538310412573,
+     "depth_wrong": 0.29668552950687144,
+     "root_cm": 33.65504591942864,
+     "head_deg": 30.29910570663396,
+     "face": 0.050384342670440674,
+     "hand_curl": 0.18387605642926763
+    },
+    "live": {
+     "body_deg": 34.41632962131233,
+     "body_deg_p95": 104.67599926491764,
+     "limb_deg": 25.422783707342344,
+     "limb_depth_wrong": 0.24361493123772102,
+     "depth_wrong": 0.3128536782538399,
+     "root_cm": 102.13054182208076,
+     "head_deg": 49.38552439142055,
+     "face": 0.07222457230091095,
+     "hand_curl": 0.19870981401987967
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 8.918985057806017,
+     "fid_motion": 0.3028812859795017,
+     "fid_face": 0.025747148615014964,
+     "fid_hand": 0.15085070057854966
+    },
+    "offline": {
+     "fid_body": 8.14951198867012,
+     "fid_motion": 0.2456110012893553,
+     "fid_face": 0.009716672765943242,
+     "fid_hand": 0.1389855061129485
+    },
+    "live": {
+     "fid_body": 7.771914262620788,
+     "fid_motion": 0.22557456786069097,
+     "fid_face": 0.01032455918068687,
+     "fid_hand": 0.030950919647808706
+    }
+   },
+   "sk": {
+    "cost": 2.9214119386443493,
+    "terms": {
+     "pops": 0.648254606195086,
+     "jitter": 0.4046864711542024,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 1.8684708612950607
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 15.253257357544408,
+     "p95": 44.95086642936038
+    },
+    "dev_self": 2.645182251246687e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.12664809016079343,
+      "finger_p90": 0.2791714786170541,
+      "tracked": 0.7307692307692307,
+      "finger_jit": 0.013608191927667915,
+      "hand_frames": 260,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.004975124378109453,
+      "wrist_pops": 0.019998607213702457
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.16849510258398695,
+      "finger_p90": 0.3969366270530102,
+      "tracked": 0.6075949367088608,
+      "finger_jit": 0.004736740257277346,
+      "hand_frames": 79,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.017094017094017096,
+      "wrist_pops": 0.28693005683509737
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.12974110883981124,
+      "finger_p90": 0.3034812868956705,
+      "tracked": 0.9746835443037974,
+      "finger_jit": 0.011827532277899717,
+      "hand_frames": 79,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.7011186351934824
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.07114725463874214
+     }
+    }
+   },
+   "delay_ms_p95": 21.581051199427744,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3986753967771741,
+      "jitter": 0.19933769838858706,
+      "foot_slide": 0.3986753967771741,
+      "floor": 0.0,
+      "hand_head": 0.0033115080570647356,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 3.9946043845597083,
+      "jitter": 0.1825494712651123,
+      "foot_slide": 0.4738004702896811,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 3.322510577612181e-05,
+      "jump_height": 0.26357994228601456,
+      "fid_body": 8.918985057806017,
+      "fid_motion": 0.3028812859795017,
+      "fid_face": 0.025747148615014964,
+      "fid_hand": 0.15085070057854966
+     }
+    },
+    "offline": {
+     "cost": 2.782715210977361,
+     "terms": {
+      "pops": 1.27271533838289,
+      "jitter": 0.2899239887756349,
+      "foot_slide": 0.49364208520608854,
+      "floor": 0.024929959170601423,
+      "hand_head": 0.0,
+      "levitate": 0.7015038394421459,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 12.75221473935651,
+      "jitter": 0.2655065814740777,
+      "foot_slide": 0.5866623674702133,
+      "floor": 0.0004168798203940865,
+      "levitate": 0.00351917296684464,
+      "hand_head": 0.0,
+      "jump_height": 0.3530877083539963,
+      "fid_body": 8.14951198867012,
+      "fid_motion": 0.2456110012893553,
+      "fid_face": 0.009716672765943242,
+      "fid_hand": 0.1389855061129485
+     }
+    },
+    "live": {
+     "cost": 2.062444740982307,
+     "terms": {
+      "pops": 1.3507322555302468,
+      "jitter": 0.35064906653916206,
+      "foot_slide": 0.31524858221938135,
+      "floor": 0.038993588056503097,
+      "hand_head": 0.006821248637013639,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 13.533920161426606,
+      "jitter": 0.32111739131023354,
+      "foot_slide": 0.37465298265491026,
+      "floor": 0.000652052411087998,
+      "levitate": 0.0,
+      "hand_head": 6.843912307762639e-05,
+      "jump_height": 0.464230939745903,
+      "fid_body": 7.771914262620788,
+      "fid_motion": 0.22557456786069097,
+      "fid_face": 0.01032455918068687,
+      "fid_hand": 0.030950919647808706
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_HO_sFM_c01",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.213751000075717,
+    "p95": 24.297669549378043,
+    "max": 39.9663740026881
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 32.047964902002946,
+     "body_deg_p95": 97.04418589358032,
+     "limb_deg": 22.482923022171814,
+     "limb_depth_wrong": 0.19395017793594305,
+     "depth_wrong": 0.2479523454951601,
+     "root_cm": 143.18089849919625,
+     "head_deg": 17.931887785416176,
+     "face": 0.03101206384599209,
+     "hand_curl": 0.20577656065508879
+    },
+    "live": {
+     "body_deg": 30.80517882242821,
+     "body_deg_p95": 91.11515859200063,
+     "limb_deg": 21.988991012208263,
+     "limb_depth_wrong": 0.1903914590747331,
+     "depth_wrong": 0.2524199553239017,
+     "root_cm": 57.684403225555364,
+     "head_deg": 26.035447628903064,
+     "face": 0.04060462862253189,
+     "hand_curl": 0.21018211722675706
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 8.668323369386737,
+     "fid_motion": 0.16721370042597405,
+     "fid_face": 0.03146319320142669,
+     "fid_hand": 0.17394454328039036
+    },
+    "offline": {
+     "fid_body": 8.577512407542807,
+     "fid_motion": 0.10925758443730749,
+     "fid_face": 0.01715030055137955,
+     "fid_hand": 0.14277351606811028
+    },
+    "live": {
+     "fid_body": 6.8258826780146995,
+     "fid_motion": 0.07615098134945941,
+     "fid_face": 0.017110210305479,
+     "fid_hand": 0.029455505064458435
+    }
+   },
+   "sk": {
+    "cost": 1.5356535759223535,
+    "terms": {
+     "pops": 0.6441705417244105,
+     "jitter": 0.40938809406034576,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.48209494013759735
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 10.863917672923582,
+     "p95": 25.998229314596593
+    },
+    "dev_self": 2.4957335649657304e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.17643087673325744,
+      "finger_p90": 0.34374333389703665,
+      "tracked": 0.3877551020408163,
+      "finger_jit": 0.042292130848530264,
+      "hand_frames": 343,
+      "spin_seen": 0.012605042016806723,
+      "spin_hidden": 0.01845018450184502,
+      "wrist_pops": 0.11485951869212167
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.18330170688068986,
+      "finger_p90": 0.33514532010161235,
+      "tracked": 0.45544554455445546,
+      "finger_jit": 0.012770483262935423,
+      "hand_frames": 101,
+      "spin_seen": 0.05454545454545454,
+      "spin_hidden": 0.039473684210526314,
+      "wrist_pops": 0.6106087326311261
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14569543292157225,
+      "finger_p90": 0.2710111073313964,
+      "tracked": 0.9603960396039604,
+      "finger_jit": 0.026809071018046454,
+      "hand_frames": 101,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.8808669003070325
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.057417522109153026
+     }
+    }
+   },
+   "delay_ms_p95": 24.297669549378043,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3842644557291183,
+      "jitter": 0.19213222786455916,
+      "foot_slide": 0.3842644557291183,
+      "floor": 0.017008419205295992,
+      "hand_head": 0.022330441471908182,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 10.808240480654506,
+      "jitter": 0.1552065020531445,
+      "foot_slide": 0.932462404813977,
+      "floor": 0.00029508183668325603,
+      "levitate": 0.0,
+      "hand_head": 0.0002324486809953581,
+      "jump_height": 0.36429327726364136,
+      "fid_body": 8.668323369386737,
+      "fid_motion": 0.16721370042597405,
+      "fid_face": 0.03146319320142669,
+      "fid_hand": 0.17394454328039036
+     }
+    },
+    "offline": {
+     "cost": 1.6212199128372409,
+     "terms": {
+      "pops": 0.6939225871478054,
+      "jitter": 0.2931111831852853,
+      "foot_slide": 0.5850577499531524,
+      "floor": 0.0427164833640645,
+      "hand_head": 0.006411909186933503,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 19.5180222501206,
+      "jitter": 0.23677839975350756,
+      "foot_slide": 1.4197106923179608,
+      "floor": 0.0007410952314600213,
+      "levitate": 0.0,
+      "hand_head": 6.67447544662157e-05,
+      "jump_height": 0.3810179531574249,
+      "fid_body": 8.577512407542807,
+      "fid_motion": 0.10925758443730749,
+      "fid_face": 0.01715030055137955,
+      "fid_hand": 0.14277351606811028
+     }
+    },
+    "live": {
+     "cost": 1.1488510553991305,
+     "terms": {
+      "pops": 0.5832121775207041,
+      "jitter": 0.3075381773571205,
+      "foot_slide": 0.2533650966617095,
+      "floor": 0.004735603859596303,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 16.404060724090222,
+      "jitter": 0.2484326824599472,
+      "foot_slide": 0.614819882002427,
+      "floor": 8.215876312943186e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.4137416332960129,
+      "fid_body": 6.8258826780146995,
+      "fid_motion": 0.07615098134945941,
+      "fid_face": 0.017110210305479,
+      "fid_hand": 0.029455505064458435
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_JS_sBM_c04",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 88,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 17.465904998971382,
+    "p95": 20.807307297582152,
+    "max": 26.013096001406666
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 26.50542903500614,
+     "body_deg_p95": 74.45753937716512,
+     "limb_deg": 16.00866441522275,
+     "limb_depth_wrong": 0.11518324607329843,
+     "depth_wrong": 0.4007537688442211,
+     "root_cm": 2.832175346084943,
+     "head_deg": 34.62334700321767,
+     "face": 0.0009189435513690114,
+     "hand_curl": 0.10590251629574143
+    },
+    "live": {
+     "body_deg": 26.498912860445536,
+     "body_deg_p95": 75.06448772943965,
+     "limb_deg": 15.901569770648425,
+     "limb_depth_wrong": 0.1099476439790576,
+     "depth_wrong": 0.3969849246231156,
+     "root_cm": 9.122066184256415,
+     "head_deg": 35.02008441615728,
+     "face": 0.03145335614681244,
+     "hand_curl": 0.10371628188158909
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 7.402100591520395,
+     "fid_motion": 0.3788956010701504,
+     "fid_hand": 0.09162165389791373
+    },
+    "offline": {
+     "fid_body": 3.878353191128443,
+     "fid_motion": 0.21562256792590362,
+     "fid_hand": 0.09615505556714228
+    },
+    "live": {
+     "fid_body": 3.8091831083230714,
+     "fid_motion": 0.20826505192831124,
+     "fid_hand": 0.03207920513076068
+    }
+   },
+   "sk": {
+    "cost": 2.8361190238920777,
+    "terms": {
+     "pops": 0.8325570678595869,
+     "jitter": 0.38061915074226843,
+     "fid_body": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 1.6229428052902222
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 2.5844970813145043,
+     "p95": 9.0254404515762
+    },
+    "dev_self": 2.8619757148505616e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.10602617327619131,
+      "finger_p90": 0.21131973695633355,
+      "tracked": 0.8515151515151516,
+      "finger_jit": 0.009491324622457106,
+      "hand_frames": 330,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.0009031939470323498
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.11209481923149275,
+      "finger_p90": 0.2110585994510295,
+      "tracked": 0.8602150537634409,
+      "finger_jit": 0.008542467223264105,
+      "hand_frames": 93,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.11182899007378659
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.09527051883964514,
+      "finger_p90": 0.1267207751318586,
+      "tracked": 0.946236559139785,
+      "finger_jit": 0.012872155012478896,
+      "hand_frames": 93,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.17653766056209438
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.07587649549933037
+     }
+    }
+   },
+   "delay_ms_p95": 20.807307297582152,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.1664389379600288,
+      "jitter": 0.2778536873466571,
+      "foot_slide": 0.5557073746933142,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 0.29950824037900114,
+      "jitter": 0.03600130280695051,
+      "foot_slide": 0.08653136330143162,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.010418802499771118,
+      "fid_body": 7.402100591520395,
+      "fid_motion": 0.3788956010701504,
+      "fid_hand": 0.09162165389791373
+     }
+    },
+    "offline": {
+     "cost": 2.1918233084977627,
+     "terms": {
+      "pops": 0.6704286696831038,
+      "jitter": 0.3219343364648664,
+      "foot_slide": 1.1994603023497927,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 1.2064419156810766,
+      "jitter": 0.04171280086906426,
+      "foot_slide": 0.18677264314794356,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.012828201055526733,
+      "fid_body": 3.878353191128443,
+      "fid_motion": 0.21562256792590362,
+      "fid_hand": 0.09615505556714228
+     }
+    },
+    "live": {
+     "cost": 1.2972652153785518,
+     "terms": {
+      "pops": 0.5887122278877946,
+      "jitter": 0.3062706543170762,
+      "foot_slide": 0.40228233317368084,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 1.0593925052959667,
+      "jitter": 0.03968326881764732,
+      "foot_slide": 0.06264095152743011,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.05210965871810913,
+      "fid_body": 3.8091831083230714,
+      "fid_motion": 0.20826505192831124,
+      "fid_hand": 0.03207920513076068
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_JS_sBM_c01",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 107,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 19.239825996919535,
+    "p95": 30.723000499710903,
+    "max": 33.88474399980623
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 31.46548844015668,
+     "body_deg_p95": 81.3791111413327,
+     "limb_deg": 19.96041219208313,
+     "limb_depth_wrong": 0.09683794466403162,
+     "depth_wrong": 0.17317612380250552,
+     "root_cm": 21.26210617089842,
+     "head_deg": 7.308791670622462,
+     "face": 0.02507617324590683,
+     "hand_curl": 0.16716528654162172
+    },
+    "live": {
+     "body_deg": 31.656889849339972,
+     "body_deg_p95": 77.7083886178025,
+     "limb_deg": 22.20522568132199,
+     "limb_depth_wrong": 0.12055335968379446,
+     "depth_wrong": 0.1694915254237288,
+     "root_cm": 59.132153665931014,
+     "head_deg": 13.110773738273952,
+     "face": 0.035476237535476685,
+     "hand_curl": 0.2052464861865581
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 11.861436316820928,
+     "fid_motion": 0.30906934819864995,
+     "fid_face": 0.020030270358030546,
+     "fid_hand": 0.1451702594644691
+    },
+    "offline": {
+     "fid_body": 3.6355219272311166,
+     "fid_motion": 0.1185355896412289,
+     "fid_face": 0.01031580244721617,
+     "fid_hand": 0.1041888409383423
+    },
+    "live": {
+     "fid_body": 2.9665336278588788,
+     "fid_motion": 0.10094436095379555,
+     "fid_face": 0.010131313113748609,
+     "fid_hand": 0.028576074780352467
+    }
+   },
+   "sk": {
+    "cost": 1.8230497624788276,
+    "terms": {
+     "pops": 0.6661657118715932,
+     "jitter": 0.4133788749540103,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.7435051756532239
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 7.294511885056114,
+     "p95": 13.390883225739888
+    },
+    "dev_self": 2.797637849590601e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14624355023415536,
+      "finger_p90": 0.2505257558828036,
+      "tracked": 0.6029411764705882,
+      "finger_jit": 0.022094420139106535,
+      "hand_frames": 272,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.021883841613731587
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14402556767852198,
+      "finger_p90": 0.23193604070364585,
+      "tracked": 0.7073170731707317,
+      "finger_jit": 0.011994376487834968,
+      "hand_frames": 82,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.021052631578947368,
+      "wrist_pops": 0.20098619337357224
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1272361469017329,
+      "finger_p90": 0.2261181594143412,
+      "tracked": 0.8536585365853658,
+      "finger_jit": 0.02354620720877341,
+      "hand_frames": 82,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.635562553976259
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.08745584626982005
+     }
+    }
+   },
+   "delay_ms_p95": 30.723000499710903,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.17006380881929872,
+      "jitter": 0.2766453970602338,
+      "foot_slide": 0.5532907941204676,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 0.3073678626618734,
+      "jitter": 0.05403670937952277,
+      "foot_slide": 0.2764004620990202,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.1842353343963623,
+      "fid_body": 11.861436316820928,
+      "fid_motion": 0.30906934819864995,
+      "fid_face": 0.020030270358030546,
+      "fid_hand": 0.1451702594644691
+     }
+    },
+    "offline": {
+     "cost": 5.179539073969355,
+     "terms": {
+      "pops": 3.5122530069190123,
+      "jitter": 0.682336352644344,
+      "foot_slide": 0.9815740093730122,
+      "floor": 0.0033757050329876926,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 6.347933210242953,
+      "jitter": 0.13327968431333792,
+      "foot_slide": 0.4903524740663171,
+      "floor": 4.0674271936319305e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.23340195417404175,
+      "fid_body": 3.6355219272311166,
+      "fid_motion": 0.1185355896412289,
+      "fid_face": 0.01031580244721617,
+      "fid_hand": 0.1041888409383423
+     }
+    },
+    "live": {
+     "cost": 6.8600360852438005,
+     "terms": {
+      "pops": 4.927693173352762,
+      "jitter": 0.7865798532546379,
+      "foot_slide": 1.145763058636401,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 8.906154278576086,
+      "jitter": 0.15364140298656093,
+      "foot_slide": 0.5723743142455674,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.326019823551178,
+      "fid_body": 2.9665336278588788,
+      "fid_motion": 0.10094436095379555,
+      "fid_face": 0.010131313113748609,
+      "fid_hand": 0.028576074780352467
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_KR_sFM_c07",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 17.920526002853876,
+    "p95": 26.81847775020287,
+    "max": 39.518436999060214
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 27.943397722701963,
+     "body_deg_p95": 84.07537229926474,
+     "limb_deg": 20.451724866109004,
+     "limb_depth_wrong": 0.21445783132530122,
+     "depth_wrong": 0.26141885325558795,
+     "root_cm": 18.108284125899733,
+     "head_deg": 32.388633600107056,
+     "face": 0.07250950485467911,
+     "hand_curl": 0.22821215118339422
+    },
+    "live": {
+     "body_deg": 27.01311575251763,
+     "body_deg_p95": 78.75883205532415,
+     "limb_deg": 20.40057809778157,
+     "limb_depth_wrong": 0.21686746987951808,
+     "depth_wrong": 0.26141885325558795,
+     "root_cm": 17.073310946445126,
+     "head_deg": 32.28497108925424,
+     "face": 0.08485100418329239,
+     "hand_curl": 0.2647281876346015
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 6.919177858638362,
+     "fid_motion": 0.2345359541639156,
+     "fid_hand": 0.29164801548127356
+    },
+    "offline": {
+     "fid_body": 4.725321419247138,
+     "fid_motion": 0.1347571076293308,
+     "fid_hand": 0.2451404638087953
+    },
+    "live": {
+     "fid_body": 3.104176488209982,
+     "fid_motion": 0.10369235467416782,
+     "fid_hand": 0.12642497729331026
+    }
+   },
+   "sk": {
+    "cost": 1.2202594346585414,
+    "terms": {
+     "pops": 0.6768913027484804,
+     "jitter": 0.3718931209475625,
+     "fid_body": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.1714750109624985
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 7.044565766150321,
+     "p95": 19.75596790298833
+    },
+    "dev_self": 2.8397106544261904e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.275956551555029,
+      "finger_p90": 0.5086047595580487,
+      "tracked": 0.3333333333333333,
+      "finger_jit": 0.04076184419539614,
+      "hand_frames": 216,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.017907446372996398
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.2981783470300544,
+      "finger_p90": 0.4914181631383857,
+      "tracked": 0.3194444444444444,
+      "finger_jit": 0.016593657184386434,
+      "hand_frames": 72,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.02702702702702703,
+      "wrist_pops": 0.1313639430150463
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.19535036075140402,
+      "finger_p90": 0.4412388365843495,
+      "tracked": 0.8888888888888888,
+      "finger_jit": 0.041536544327985286,
+      "hand_frames": 72,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.7147242214651963
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.09661803979167798
+     }
+    }
+   },
+   "delay_ms_p95": 26.81847775020287,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3920369206207263,
+      "jitter": 0.19601846031036316,
+      "foot_slide": 0.3920369206207263,
+      "floor": 0.0,
+      "hand_head": 0.019907698448184092,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 4.582812596510772,
+      "jitter": 0.12284822897704087,
+      "foot_slide": 0.2131637775585406,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0002031206491129816,
+      "jump_height": 0.1731427162885666,
+      "fid_body": 6.919177858638362,
+      "fid_motion": 0.2345359541639156,
+      "fid_hand": 0.29164801548127356
+     }
+    },
+    "offline": {
+     "cost": 2.303010824984592,
+     "terms": {
+      "pops": 0.901237207625033,
+      "jitter": 0.22011098314038924,
+      "foot_slide": 1.148412109646546,
+      "floor": 0.0066211907559468606,
+      "hand_head": 0.026629333816676964,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 10.535235357447194,
+      "jitter": 0.1379474382891199,
+      "foot_slide": 0.6244306355090998,
+      "floor": 0.00011259468020619569,
+      "levitate": 0.0,
+      "hand_head": 0.00027170230573705934,
+      "jump_height": 0.20245175063610077,
+      "fid_body": 4.725321419247138,
+      "fid_motion": 0.1347571076293308,
+      "fid_hand": 0.2451404638087953
+     }
+    },
+    "live": {
+     "cost": 2.2061322626409905,
+     "terms": {
+      "pops": 0.8625465969352588,
+      "jitter": 0.2752814946418488,
+      "foot_slide": 1.0590664839268837,
+      "floor": 0.00923768713699915,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 10.082951889464006,
+      "jitter": 0.17252377165578622,
+      "foot_slide": 0.5758503868514487,
+      "floor": 0.00015708872729593569,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.2851049453020096,
+      "fid_body": 3.104176488209982,
+      "fid_motion": 0.10369235467416782,
+      "fid_hand": 0.12642497729331026
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_KR_sFM_c01",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 20.617795998987276,
+    "p95": 33.469422294729156,
+    "max": 64.06940199667588
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 31.14113900266008,
+     "body_deg_p95": 77.22014399304418,
+     "limb_deg": 17.882274755961152,
+     "limb_depth_wrong": 0.10378912685337727,
+     "depth_wrong": 0.2090245520902455,
+     "root_cm": 17.214173523204728,
+     "head_deg": 7.499268768205664,
+     "face": 0.024575917050242424,
+     "hand_curl": 0.19997362961336784
+    },
+    "live": {
+     "body_deg": 31.16726182727148,
+     "body_deg_p95": 74.01702594772918,
+     "limb_deg": 19.29734048399392,
+     "limb_depth_wrong": 0.12520593080724876,
+     "depth_wrong": 0.21632382216323823,
+     "root_cm": 13.518865652553961,
+     "head_deg": 13.43253383538165,
+     "face": 0.03400080278515816,
+     "hand_curl": 0.16826070797927403
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 6.940885271248218,
+     "fid_motion": 0.19008950914942446,
+     "fid_face": 0.0315980138846113,
+     "fid_hand": 0.12475370285051955
+    },
+    "offline": {
+     "fid_body": 4.012217972909902,
+     "fid_motion": 0.12243943762428122,
+     "fid_face": 0.017596361791196613,
+     "fid_hand": 0.143305586700284
+    },
+    "live": {
+     "fid_body": 2.8868511864880535,
+     "fid_motion": 0.08460100498241419,
+     "fid_face": 0.014348355436860374,
+     "fid_hand": 0.03791535791396199
+    }
+   },
+   "sk": {
+    "cost": 3.9330804155355783,
+    "terms": {
+     "pops": 0.6498619615663302,
+     "jitter": 0.4190202839849473,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 2.864198169984301
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 8.176024407966738,
+     "p95": 33.41118044717146
+    },
+    "dev_self": 2.8500798584306865e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.18955110985058463,
+      "finger_p90": 0.37273399253825745,
+      "tracked": 0.5737704918032787,
+      "finger_jit": 0.024651481091445136,
+      "hand_frames": 305,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.002881844380403458,
+      "wrist_pops": 0.12393522535975969
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.29340723322320705,
+      "finger_p90": 0.5636322440002468,
+      "tracked": 0.45977011494252873,
+      "finger_jit": 0.006637413894042604,
+      "hand_frames": 87,
+      "spin_seen": 0.08333333333333333,
+      "spin_hidden": 0.018691588785046728,
+      "wrist_pops": 0.41847971229019576
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14754368919213687,
+      "finger_p90": 0.29782469594634065,
+      "tracked": 0.9310344827586207,
+      "finger_jit": 0.02748974949639084,
+      "hand_frames": 87,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.7540491560944221
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.09433966875372919
+     }
+    }
+   },
+   "delay_ms_p95": 33.469422294729156,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3871246732279534,
+      "jitter": 0.1935623366139767,
+      "foot_slide": 0.3871246732279534,
+      "floor": 0.003615921486328143,
+      "hand_head": 0.028572395443788295,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 5.626134029000012,
+      "jitter": 0.14372808608470286,
+      "foot_slide": 0.3422697600289227,
+      "floor": 6.226971544123984e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0002952268085166848,
+      "jump_height": 0.11567725241184235,
+      "fid_body": 6.940885271248218,
+      "fid_motion": 0.19008950914942446,
+      "fid_face": 0.0315980138846113,
+      "fid_hand": 0.12475370285051955
+     }
+    },
+    "offline": {
+     "cost": 1.6927905919747763,
+     "terms": {
+      "pops": 0.7915538978211628,
+      "jitter": 0.22142685387966665,
+      "foot_slide": 0.5481697954528292,
+      "floor": 0.0,
+      "hand_head": 0.13164004482111777,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.503757389539782,
+      "jitter": 0.1644186491680511,
+      "foot_slide": 0.484655092583739,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0013601824313957194,
+      "jump_height": 0.11681930720806122,
+      "fid_body": 4.012217972909902,
+      "fid_motion": 0.12243943762428122,
+      "fid_face": 0.017596361791196613,
+      "fid_hand": 0.143305586700284
+     }
+    },
+    "live": {
+     "cost": 2.774417758689774,
+     "terms": {
+      "pops": 0.8148330667014231,
+      "jitter": 0.25457926419490673,
+      "foot_slide": 0.5858243097063346,
+      "floor": 0.0,
+      "hand_head": 0.14932985382442623,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.9698512642626831
+     },
+     "metrics": {
+      "pops": 11.842076626885188,
+      "jitter": 0.18903569278851004,
+      "foot_slide": 0.5179466971980592,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0015429639509078282,
+      "jump_height": 0.08961939811706543,
+      "fid_body": 2.8868511864880535,
+      "fid_motion": 0.08460100498241419,
+      "fid_face": 0.014348355436860374,
+      "fid_hand": 0.03791535791396199
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_LH_sBM_c01",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 24.742112997046206,
+    "p95": 50.21146064937055,
+    "max": 105.44015699997544
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 22.691241619444504,
+     "body_deg_p95": 56.822910020421126,
+     "limb_deg": 13.416549297722899,
+     "limb_depth_wrong": 0.10948905109489052,
+     "depth_wrong": 0.16926503340757237,
+     "root_cm": 11.674581984279467,
+     "head_deg": 2.4791259748533703,
+     "face": 0.011436275206506252,
+     "hand_curl": 0.19035367642866655
+    },
+    "live": {
+     "body_deg": 22.19565801390655,
+     "body_deg_p95": 55.57945375431409,
+     "limb_deg": 13.4210100339131,
+     "limb_depth_wrong": 0.10218978102189781,
+     "depth_wrong": 0.16184112843355605,
+     "root_cm": 26.35002885509241,
+     "head_deg": 2.666039860875119,
+     "face": 0.02162850648164749,
+     "hand_curl": 0.19872512323827723
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 5.474679178946625,
+     "fid_motion": 0.2217915544537984,
+     "fid_face": 0.02820269715465516,
+     "fid_hand": 0.15297271146791444
+    },
+    "offline": {
+     "fid_body": 3.3428669375010704,
+     "fid_motion": 0.1621540211758009,
+     "fid_face": 0.021538236141404626,
+     "fid_hand": 0.12753528084253782
+    },
+    "live": {
+     "fid_body": 2.6092270995872626,
+     "fid_motion": 0.1163395445064559,
+     "fid_face": 0.017523169625055426,
+     "fid_hand": 0.07011498094294996
+    }
+   },
+   "sk": {
+    "cost": 0.962343889349618,
+    "terms": {
+     "pops": 0.5926197522620483,
+     "jitter": 0.3697241370875696,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.0
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 4.282732595346239,
+     "p95": 9.991955646877088
+    },
+    "dev_self": 2.2514905096028442e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.13426246860056557,
+      "finger_p90": 0.2585947357887064,
+      "tracked": 0.825,
+      "finger_jit": 0.03943624548771938,
+      "hand_frames": 240,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.050053487242539677
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1585697335704964,
+      "finger_p90": 0.31586442776304424,
+      "tracked": 0.6268656716417911,
+      "finger_jit": 0.019534345316775892,
+      "hand_frames": 67,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.01694915254237288,
+      "wrist_pops": 0.12827763069693202
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.11824777106883338,
+      "finger_p90": 0.2729369862945508,
+      "tracked": 0.8805970149253731,
+      "finger_jit": 0.04708035198395136,
+      "hand_frames": 67,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.50530760065722
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.06291656082378305
+     }
+    }
+   },
+   "delay_ms_p95": 50.21146064937055,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.4,
+      "jitter": 0.2,
+      "foot_slide": 0.4,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 1.1063675294575401,
+      "jitter": 0.06033281016696521,
+      "foot_slide": 0.30420489361745806,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.10169798135757446,
+      "fid_body": 5.474679178946625,
+      "fid_motion": 0.2217915544537984,
+      "fid_face": 0.02820269715465516,
+      "fid_hand": 0.15297271146791444
+     }
+    },
+    "offline": {
+     "cost": 4.722738739389429,
+     "terms": {
+      "pops": 1.5510171326752478,
+      "jitter": 0.41741921299572116,
+      "foot_slide": 0.517371150567788,
+      "floor": 0.0009960206779273768,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 2.2359352224727447
+     },
+     "metrics": {
+      "pops": 4.289987483060579,
+      "jitter": 0.1259203706885743,
+      "foot_slide": 0.39346708954803955,
+      "floor": 1.660034463212295e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.06310442090034485,
+      "fid_body": 3.3428669375010704,
+      "fid_motion": 0.1621540211758009,
+      "fid_face": 0.021538236141404626,
+      "fid_hand": 0.12753528084253782
+     }
+    },
+    "live": {
+     "cost": 2.3658009723373343,
+     "terms": {
+      "pops": 1.6742737630933036,
+      "jitter": 0.36811349337098853,
+      "foot_slide": 0.32341371587304213,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 4.630905317272792,
+      "jitter": 0.11104660757725128,
+      "foot_slide": 0.24596008757896395,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.1028924286365509,
+      "fid_body": 2.6092270995872626,
+      "fid_motion": 0.1163395445064559,
+      "fid_face": 0.017523169625055426,
+      "fid_hand": 0.07011498094294996
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_LO_sBM_c01",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 96,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 19.25537150236778,
+    "p95": 26.327831748858443,
+    "max": 28.03446599864401
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 29.187878292320224,
+     "body_deg_p95": 68.06423345624897,
+     "limb_deg": 14.84011993281169,
+     "limb_depth_wrong": 0.06263498920086392,
+     "depth_wrong": 0.1782178217821782,
+     "root_cm": 6.295973045881826,
+     "head_deg": 1.740261335255231,
+     "face": 0.01524678710848093,
+     "hand_curl": 0.2424349727301852
+    },
+    "live": {
+     "body_deg": 27.519877307466068,
+     "body_deg_p95": 61.616362189368,
+     "limb_deg": 15.593787025323346,
+     "limb_depth_wrong": 0.07775377969762419,
+     "depth_wrong": 0.18091809180918092,
+     "root_cm": 16.364868240077318,
+     "head_deg": 6.641736842416975,
+     "face": 0.018325544893741608,
+     "hand_curl": 0.2730465241179249
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 6.140273228856492,
+     "fid_motion": 0.18218962910480363,
+     "fid_face": 0.014617020247230656,
+     "fid_hand": 0.2562418174269529
+    },
+    "offline": {
+     "fid_body": 5.8380692788896535,
+     "fid_motion": 0.11962344873033426,
+     "fid_face": 0.003724925431423916,
+     "fid_hand": 0.20528462521283608
+    },
+    "live": {
+     "fid_body": 3.049579084235421,
+     "fid_motion": 0.07297565518364746,
+     "fid_face": 0.004480106635667234,
+     "fid_hand": 0.05079965338849202
+    }
+   },
+   "sk": {
+    "cost": 2.609947275783327,
+    "terms": {
+     "pops": 0.5844671180978503,
+     "jitter": 0.4070484397122431,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 1.6184317179732337
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 7.500386083840368,
+     "p95": 30.304029299489198
+    },
+    "dev_self": 2.728578684723011e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.28281804137763916,
+      "finger_p90": 0.4122846184982111,
+      "tracked": 0.0625,
+      "finger_jit": 0.028995266810861738,
+      "hand_frames": 96,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.04962410224341943
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.24641093746214676,
+      "finger_p90": 0.36672387657397676,
+      "tracked": 0.07894736842105263,
+      "finger_jit": 0.033789219319286926,
+      "hand_frames": 38,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.026785714285714284,
+      "wrist_pops": 0.34635490956995413
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14591095291624318,
+      "finger_p90": 0.26525702622044467,
+      "tracked": 0.9736842105263158,
+      "finger_jit": 0.02275624379900919,
+      "hand_frames": 38,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.8069677883075618
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.050329227057901146
+     }
+    }
+   },
+   "delay_ms_p95": 26.327831748858443,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.4,
+      "jitter": 0.2,
+      "foot_slide": 0.4,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 8.195429870013065,
+      "jitter": 0.12771339331443926,
+      "foot_slide": 0.25019846031804166,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.068317711353302,
+      "fid_body": 6.140273228856492,
+      "fid_motion": 0.18218962910480363,
+      "fid_face": 0.014617020247230656,
+      "fid_hand": 0.2562418174269529
+     }
+    },
+    "offline": {
+     "cost": 3.2746755345106733,
+     "terms": {
+      "pops": 0.583893632876766,
+      "jitter": 0.26703289150244036,
+      "foot_slide": 0.5847068344192542,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 1.839042175712213
+     },
+     "metrics": {
+      "pops": 11.963148299471726,
+      "jitter": 0.17051838350171575,
+      "foot_slide": 0.3657318742728338,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.04578104615211487,
+      "fid_body": 5.8380692788896535,
+      "fid_motion": 0.11962344873033426,
+      "fid_face": 0.003724925431423916,
+      "fid_hand": 0.20528462521283608
+     }
+    },
+    "live": {
+     "cost": 1.8238286950924678,
+     "terms": {
+      "pops": 0.5591011769761774,
+      "jitter": 0.24619663986036508,
+      "foot_slide": 1.0185308782559255,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.455186215375063,
+      "jitter": 0.1572130414959008,
+      "foot_slide": 0.6370871438150382,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.10504424571990967,
+      "fid_body": 3.049579084235421,
+      "fid_motion": 0.07297565518364746,
+      "fid_face": 0.004480106635667234,
+      "fid_hand": 0.05079965338849202
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_MH_sBM_c03",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 88,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 24.351381998712895,
+    "p95": 30.958447751254422,
+    "max": 79.5617219991982
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 24.93484147134224,
+     "body_deg_p95": 81.48448905994671,
+     "limb_deg": 19.13941331843179,
+     "limb_depth_wrong": 0.20430107526881722,
+     "depth_wrong": 0.25303030303030305,
+     "root_cm": 8.653951363417411,
+     "head_deg": 107.71548112092435,
+     "face": 0.0538245253264904,
+     "hand_curl": 0.25192994285699544
+    },
+    "live": {
+     "body_deg": 25.512478630143004,
+     "body_deg_p95": 85.184448667568,
+     "limb_deg": 20.975897424740584,
+     "limb_depth_wrong": 0.2616487455197133,
+     "depth_wrong": 0.30606060606060603,
+     "root_cm": 11.878453368248705,
+     "head_deg": 103.81580915390359,
+     "face": 0.06665512919425964,
+     "hand_curl": 0.21450390655457324
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 6.763518398598774,
+     "fid_motion": 0.19239717026017744,
+     "fid_hand": 0.15780700308019233
+    },
+    "offline": {
+     "fid_body": 4.483693431101521,
+     "fid_motion": 0.14405070460389713,
+     "fid_hand": 0.123060631083555
+    },
+    "live": {
+     "fid_body": 5.442562044791237,
+     "fid_motion": 0.10548836292379926,
+     "fid_hand": 0.028210917382745688
+    }
+   },
+   "sk": {
+    "cost": 3.088507512273243,
+    "terms": {
+     "pops": 0.7549841021995262,
+     "jitter": 0.40054728244819865,
+     "fid_body": 1.7847581788663849,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.1482179487591334
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 8.531902373236106,
+     "p95": 21.546842887467278
+    },
+    "dev_self": 2.811132171159231e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.148974373740015,
+      "finger_p90": 0.26224830998399373,
+      "tracked": 0.7175572519083969,
+      "finger_jit": 0.04225004271095719,
+      "hand_frames": 131,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.002967359050445104,
+      "wrist_pops": 0.03396148235148373
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.16378939445713195,
+      "finger_p90": 0.4053579746369224,
+      "tracked": 0.6363636363636364,
+      "finger_jit": 0.022980344221454473,
+      "hand_frames": 44,
+      "spin_seen": 0.1,
+      "spin_hidden": 0.0449438202247191,
+      "wrist_pops": 0.4943049432224665
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.12717476859667035,
+      "finger_p90": 0.2661952503527851,
+      "tracked": 0.9318181818181818,
+      "finger_jit": 0.05553745866737866,
+      "hand_frames": 44,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.7808766066133787
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.06452751027838634
+     }
+    }
+   },
+   "delay_ms_p95": 30.958447751254422,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.399023058652119,
+      "jitter": 0.1995115293260595,
+      "foot_slide": 0.399023058652119,
+      "floor": 0.002442353369702542,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 5.1514276214336325,
+      "jitter": 0.09024195638345292,
+      "foot_slide": 0.4128261582449015,
+      "floor": 4.0805551070201244e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.07740673422813416,
+      "fid_body": 6.763518398598774,
+      "fid_motion": 0.19239717026017744,
+      "fid_hand": 0.15780700308019233
+     }
+    },
+    "offline": {
+     "cost": 1.379870003119943,
+     "terms": {
+      "pops": 0.9134337063946782,
+      "jitter": 0.301410574213871,
+      "foot_slide": 0.15720318042027956,
+      "floor": 0.007822542091114201,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.792520566016806,
+      "jitter": 0.1363323712850057,
+      "foot_slide": 0.162641189850043,
+      "floor": 0.00013069490465936776,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.11744612455368042,
+      "fid_body": 4.483693431101521,
+      "fid_motion": 0.14405070460389713,
+      "fid_hand": 0.123060631083555
+     }
+    },
+    "live": {
+     "cost": 1.38052688928155,
+     "terms": {
+      "pops": 0.8869121177963409,
+      "jitter": 0.34846711331024083,
+      "foot_slide": 0.14514765817496833,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.450124202931216,
+      "jitter": 0.15761672594378276,
+      "foot_slide": 0.1501686401408124,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.17537832260131836,
+      "fid_body": 5.442562044791237,
+      "fid_motion": 0.10548836292379926,
+      "fid_hand": 0.028210917382745688
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_PO_sFM_c05",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.75393899899791,
+    "p95": 25.786950805922967,
+    "max": 54.715534002752975
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 29.311840983246753,
+     "body_deg_p95": 77.43915286118235,
+     "limb_deg": 18.209795957390327,
+     "limb_depth_wrong": 0.056962025316455694,
+     "depth_wrong": 0.30600292825768666,
+     "root_cm": 8.246976692756913,
+     "head_deg": 19.964378721711196,
+     "face": 0.031703051179647446,
+     "hand_curl": 0.10215326821780603
+    },
+    "live": {
+     "body_deg": 29.114534349205606,
+     "body_deg_p95": 76.64816641195117,
+     "limb_deg": 17.866149481702372,
+     "limb_depth_wrong": 0.04852320675105485,
+     "depth_wrong": 0.2979502196193265,
+     "root_cm": 44.15680625490302,
+     "head_deg": 157.49850489336285,
+     "face": 0.0464809387922287,
+     "hand_curl": 0.11064385570050747
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 4.830075238240847,
+     "fid_motion": 0.35615978348383415,
+     "fid_hand": 0.06445995331683131
+    },
+    "offline": {
+     "fid_body": 2.635814554255456,
+     "fid_motion": 0.2141021272741358,
+     "fid_hand": 0.04724722016306853
+    },
+    "live": {
+     "fid_body": 2.5265429912624304,
+     "fid_motion": 0.20547020381180436,
+     "fid_hand": 0.010557339797841426
+    }
+   },
+   "sk": {
+    "cost": 1.7448972148472517,
+    "terms": {
+     "pops": 0.7086632778470358,
+     "jitter": 0.384874160344383,
+     "fid_body": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.6513597766558329
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 4.101050000010492,
+     "p95": 11.656449667815457
+    },
+    "dev_self": 2.9233129846634455e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.08196749031053041,
+      "finger_p90": 0.1072380789799924,
+      "tracked": 0.952755905511811,
+      "finger_jit": 0.01958448433988833,
+      "hand_frames": 381,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.024451777590874874
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.08115738318660187,
+      "finger_p90": 0.1213059042985946,
+      "tracked": 0.9572649572649573,
+      "finger_jit": 0.015847530124382402,
+      "hand_frames": 117,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.011764705882352941,
+      "wrist_pops": 0.1728741078635644
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.07082180519998468,
+      "finger_p90": 0.10363844433330167,
+      "tracked": 0.9914529914529915,
+      "finger_jit": 0.020037784002166777,
+      "hand_frames": 117,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.34621719504622744
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.052238022666862484
+     }
+    }
+   },
+   "delay_ms_p95": 25.786950805922967,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.398230981084671,
+      "jitter": 0.1991154905423355,
+      "foot_slide": 0.398230981084671,
+      "floor": 0.004422547288322493,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 1.7800599839433782,
+      "jitter": 0.0706143180291714,
+      "foot_slide": 0.1043245335096438,
+      "floor": 7.403655162265709e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.02656000852584839,
+      "fid_body": 4.830075238240847,
+      "fid_motion": 0.35615978348383415,
+      "fid_hand": 0.06445995331683131
+     }
+    },
+    "offline": {
+     "cost": 1.3960649756998835,
+     "terms": {
+      "pops": 1.1435159537386577,
+      "jitter": 0.23682321426444392,
+      "foot_slide": 0.0,
+      "floor": 0.01572580769678207,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 5.111422985491535,
+      "jitter": 0.08398698525770606,
+      "foot_slide": 0.0,
+      "floor": 0.00026326107951971865,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.043066710233688354,
+      "fid_body": 2.635814554255456,
+      "fid_motion": 0.2141021272741358,
+      "fid_hand": 0.04724722016306853
+     }
+    },
+    "live": {
+     "cost": 2.658726366960195,
+     "terms": {
+      "pops": 1.1753149359525636,
+      "jitter": 0.2442080581830205,
+      "foot_slide": 1.231930631460792,
+      "floor": 0.0072727413638186515,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 5.253561840723058,
+      "jitter": 0.08660594632217074,
+      "foot_slide": 0.3227287542855996,
+      "floor": 0.00012175080475506481,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.06485146284103394,
+      "fid_body": 2.5265429912624304,
+      "fid_motion": 0.20547020381180436,
+      "fid_hand": 0.010557339797841426
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_MH_sFM_c05",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 19.64312699783477,
+    "p95": 32.88090210335213,
+    "max": 37.37076499965042
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 31.125004490834613,
+     "body_deg_p95": 78.25908320313678,
+     "limb_deg": 20.40938474342445,
+     "limb_depth_wrong": 0.23247232472324722,
+     "depth_wrong": 0.31860970311368575,
+     "root_cm": 38.21565438874567,
+     "head_deg": 157.05006513206303,
+     "face": 0.05552138760685921,
+     "hand_curl": 0.25945726255346985
+    },
+    "live": {
+     "body_deg": 30.537428208794783,
+     "body_deg_p95": 75.56226115804054,
+     "limb_deg": 20.546670469684464,
+     "limb_depth_wrong": 0.23431734317343172,
+     "depth_wrong": 0.3142650253439537,
+     "root_cm": 21.87988491934167,
+     "head_deg": 166.14974461453767,
+     "face": 0.0740334764122963,
+     "hand_curl": 0.25252200982811085
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 7.184236500438045,
+     "fid_motion": 0.1767522778282561,
+     "fid_hand": 0.21829495848761973
+    },
+    "offline": {
+     "fid_body": 4.184535057373222,
+     "fid_motion": 0.12695341222349532,
+     "fid_hand": 0.173872329578972
+    },
+    "live": {
+     "fid_body": 3.2477843665053014,
+     "fid_motion": 0.09511686811531606,
+     "fid_hand": 0.03178627645172213
+    }
+   },
+   "sk": {
+    "cost": 1.0329069105139008,
+    "terms": {
+     "pops": 0.6014848373835983,
+     "jitter": 0.4314220731303025,
+     "fid_body": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.0
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 8.385999020264663,
+     "p95": 20.437367272859788
+    },
+    "dev_self": 2.67831913143264e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14990733240369497,
+      "finger_p90": 0.3136825411860811,
+      "tracked": 0.6090909090909091,
+      "finger_jit": 0.040251451701489645,
+      "hand_frames": 110,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.050638911786249595
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.17854645902932453,
+      "finger_p90": 0.36705672263755496,
+      "tracked": 0.5135135135135135,
+      "finger_jit": 0.013842646162833133,
+      "hand_frames": 37,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.09079796484603463
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1334049459704546,
+      "finger_p90": 0.2519581486616466,
+      "tracked": 0.9459459459459459,
+      "finger_jit": 0.03631272513247728,
+      "hand_frames": 37,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.618804288542279
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.056395866192426175
+     }
+    }
+   },
+   "delay_ms_p95": 32.88090210335213,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.4,
+      "jitter": 0.2,
+      "foot_slide": 0.4,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 2.755255288457869,
+      "jitter": 0.07770115310608576,
+      "foot_slide": 0.27509109253065256,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.07489965856075287,
+      "fid_body": 7.184236500438045,
+      "fid_motion": 0.1767522778282561,
+      "fid_hand": 0.21829495848761973
+     }
+    },
+    "offline": {
+     "cost": 2.7692063895906935,
+     "terms": {
+      "pops": 1.3300407558442935,
+      "jitter": 0.31344086899529705,
+      "foot_slide": 1.1207448735217826,
+      "floor": 0.004979891229320217,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 9.161504566011228,
+      "jitter": 0.12177358475754071,
+      "foot_slide": 0.770767329263088,
+      "floor": 8.299818715533694e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.11894412338733673,
+      "fid_body": 4.184535057373222,
+      "fid_motion": 0.12695341222349532,
+      "fid_hand": 0.173872329578972
+     }
+    },
+    "live": {
+     "cost": 2.8381553109170166,
+     "terms": {
+      "pops": 1.4523697328374277,
+      "jitter": 0.3507021314906677,
+      "foot_slide": 1.0264824170494908,
+      "floor": 0.00860102953943046,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 10.004123467991162,
+      "jitter": 0.13624980006793497,
+      "foot_slide": 0.7059404239241234,
+      "floor": 0.00014335049232384103,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.2594683766365051,
+      "fid_body": 3.2477843665053014,
+      "fid_motion": 0.09511686811531606,
+      "fid_hand": 0.03178627645172213
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist2_WA_sBM_c01",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 107,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 21.10313400044106,
+    "p95": 35.775550699327134,
+    "max": 45.608587002789136
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 34.54946120247811,
+     "body_deg_p95": 94.65813733535867,
+     "limb_deg": 20.901032695294525,
+     "limb_depth_wrong": 0.33858267716535434,
+     "depth_wrong": 0.3480902777777778,
+     "root_cm": 16.835198924566107,
+     "head_deg": 5.2826901521605345,
+     "face": 0.011034944094717503,
+     "hand_curl": 0.21654099364182897
+    },
+    "live": {
+     "body_deg": 32.161922427916046,
+     "body_deg_p95": 81.82161124670577,
+     "limb_deg": 20.163125397883334,
+     "limb_depth_wrong": 0.3228346456692913,
+     "depth_wrong": 0.3454861111111111,
+     "root_cm": 12.663126256640645,
+     "head_deg": 10.86338412157345,
+     "face": 0.018562423065304756,
+     "hand_curl": 0.20033438482159915
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 7.362678537085835,
+     "fid_motion": 0.21004574443203317,
+     "fid_face": 0.02249965267900666,
+     "fid_hand": 0.17479068951073762
+    },
+    "offline": {
+     "fid_body": 3.533977074352416,
+     "fid_motion": 0.1291965001427341,
+     "fid_face": 0.01401442864477113,
+     "fid_hand": 0.1417568453397635
+    },
+    "live": {
+     "fid_body": 2.592827979461991,
+     "fid_motion": 0.09416392908720916,
+     "fid_face": 0.01146123424454146,
+     "fid_hand": 0.04242221208094357
+    }
+   },
+   "sk": {
+    "cost": 2.5941665314263633,
+    "terms": {
+     "pops": 0.7066182412328478,
+     "jitter": 0.4975731110507667,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 1.3899751791427486
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 8.635871331911716,
+     "p95": 26.56594479565551
+    },
+    "dev_self": 2.6481481837729516e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14309957038872673,
+      "finger_p90": 0.30615233402789943,
+      "tracked": 0.610909090909091,
+      "finger_jit": 0.04545673458980894,
+      "hand_frames": 275,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.19492723431007358
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.17206889989803686,
+      "finger_p90": 0.4151358909554674,
+      "tracked": 0.4533333333333333,
+      "finger_jit": 0.014202640527427786,
+      "hand_frames": 75,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0410958904109589,
+      "wrist_pops": 0.16680529301392452
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.11855655233495888,
+      "finger_p90": 0.27138107044001947,
+      "tracked": 0.9333333333333333,
+      "finger_jit": 0.034711807438052904,
+      "hand_frames": 75,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.9217243875517531
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.05092556861678773
+     }
+    }
+   },
+   "delay_ms_p95": 35.775550699327134,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.34564941294783064,
+      "jitter": 0.17282470647391532,
+      "foot_slide": 0.34564941294783064,
+      "floor": 0.0,
+      "hand_head": 0.1358764676304234,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 4.04422973677227,
+      "jitter": 0.08007927007296561,
+      "foot_slide": 0.2509558831769635,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0015724194810182587,
+      "jump_height": 0.0365140438079834,
+      "fid_body": 7.362678537085835,
+      "fid_motion": 0.21004574443203317,
+      "fid_face": 0.02249965267900666,
+      "fid_hand": 0.17479068951073762
+     }
+    },
+    "offline": {
+     "cost": 1.2602516576660614,
+     "terms": {
+      "pops": 0.500532478674508,
+      "jitter": 0.266059465399273,
+      "foot_slide": 0.4516709895701564,
+      "floor": 0.008706144266701004,
+      "hand_head": 0.033282579755422946,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 5.856420577173968,
+      "jitter": 0.12328010398439736,
+      "foot_slide": 0.32793196761511545,
+      "floor": 0.00016791858919421019,
+      "levitate": 0.0,
+      "hand_head": 0.0003851599743402004,
+      "jump_height": 0.044055163860321045,
+      "fid_body": 3.533977074352416,
+      "fid_motion": 0.1291965001427341,
+      "fid_face": 0.01401442864477113,
+      "fid_hand": 0.1417568453397635
+     }
+    },
+    "live": {
+     "cost": 1.648704522378683,
+     "terms": {
+      "pops": 0.6128859923070493,
+      "jitter": 0.27898018671418057,
+      "foot_slide": 0.7568383433574527,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 7.170999465037299,
+      "jitter": 0.12926699065600974,
+      "foot_slide": 0.5494961882319943,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.10109716653823853,
+      "fid_body": 2.592827979461991,
+      "fid_motion": 0.09416392908720916,
+      "fid_face": 0.01146123424454146,
+      "fid_hand": 0.04242221208094357
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_HO_basic",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 80,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.33166250071372,
+    "p95": 20.55694465052511,
+    "max": 21.335937002731953
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 25.24647616325426,
+     "body_deg_p95": 61.50448965266368,
+     "limb_deg": 11.837588200759626,
+     "limb_depth_wrong": 0.06852791878172589,
+     "depth_wrong": 0.12451737451737452,
+     "root_cm": 5.778751102628117,
+     "head_deg": 4.47384766960593,
+     "face": 0.04198057949542999,
+     "hand_curl": 0.13960600182191207
+    },
+    "live": {
+     "body_deg": 24.981201362520228,
+     "body_deg_p95": 60.16424711500985,
+     "limb_deg": 12.696017797049102,
+     "limb_depth_wrong": 0.08629441624365482,
+     "depth_wrong": 0.12451737451737452,
+     "root_cm": 18.033145076307033,
+     "head_deg": 6.624339765357827,
+     "face": 0.059335269033908844,
+     "hand_curl": 0.17012596506676164
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 6.658158753625906,
+     "fid_motion": 0.16151938339741778,
+     "fid_face": 0.036006997572543026,
+     "fid_hand": 0.1608651504815945
+    },
+    "offline": {
+     "fid_body": 4.5692559318688275,
+     "fid_motion": 0.11014902515088087,
+     "fid_face": 0.009677502342266213,
+     "fid_hand": 0.13356759402905055
+    },
+    "live": {
+     "fid_body": 3.0635546611980353,
+     "fid_motion": 0.0841934741687177,
+     "fid_face": 0.008726283051552909,
+     "fid_hand": 0.03934822677136827
+    }
+   },
+   "sk": {
+    "cost": 1.1454135489069335,
+    "terms": {
+     "pops": 0.678357153342898,
+     "jitter": 0.4670563955640353,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.0
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 4.166615355398242,
+     "p95": 9.429355109149135
+    },
+    "dev_self": 2.547065360047656e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.09708048383369068,
+      "finger_p90": 0.1539777475295292,
+      "tracked": 0.9047619047619048,
+      "finger_jit": 0.026306761902345224,
+      "hand_frames": 147,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.024850497750375754
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.07484709771180177,
+      "finger_p90": 0.10558673381321783,
+      "tracked": 0.9523809523809523,
+      "finger_jit": 0.011662172541750514,
+      "hand_frames": 42,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.29571131292315417
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.0830523759287874,
+      "finger_p90": 0.18094526574230133,
+      "tracked": 0.9761904761904762,
+      "finger_jit": 0.016815511686607987,
+      "hand_frames": 42,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.8767455298431183
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.05373201676052129
+     }
+    }
+   },
+   "delay_ms_p95": 20.55694465052511,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3952034700974393,
+      "jitter": 0.19760173504871964,
+      "foot_slide": 0.3952034700974393,
+      "floor": 0.011991324756401816,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 1.7903208908834893,
+      "jitter": 0.05593649003859708,
+      "foot_slide": 0.42233281864181726,
+      "floor": 0.00020228103013105795,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.05283230543136597,
+      "fid_body": 6.658158753625906,
+      "fid_motion": 0.16151938339741778,
+      "fid_face": 0.036006997572543026,
+      "fid_hand": 0.1608651504815945
+     }
+    },
+    "offline": {
+     "cost": 2.9266950462505408,
+     "terms": {
+      "pops": 1.6403982350370254,
+      "jitter": 0.3947532818699038,
+      "foot_slide": 0.8915435293436119,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 7.431208103590535,
+      "jitter": 0.11174554218147516,
+      "foot_slide": 0.9527449027629401,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.06057506799697876,
+      "fid_body": 4.5692559318688275,
+      "fid_motion": 0.11014902515088087,
+      "fid_face": 0.009677502342266213,
+      "fid_hand": 0.13356759402905055
+     }
+    },
+    "live": {
+     "cost": 2.6374807624331966,
+     "terms": {
+      "pops": 1.6866467317036313,
+      "jitter": 0.4645024410135183,
+      "foot_slide": 0.4863315897160473,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 7.640719547743,
+      "jitter": 0.13148991914595562,
+      "foot_slide": 0.5197165678446428,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.1592935025691986,
+      "fid_body": 3.0635546611980353,
+      "fid_motion": 0.0841934741687177,
+      "fid_face": 0.008726283051552909,
+      "fid_hand": 0.03934822677136827
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_BR_basic",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.677397001738427,
+    "p95": 22.718880198590337,
+    "max": 30.821798005490564
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 26.77058617619486,
+     "body_deg_p95": 70.7977854530549,
+     "limb_deg": 20.928405171737257,
+     "limb_depth_wrong": 0.22043010752688172,
+     "depth_wrong": 0.2437357630979499,
+     "root_cm": 23.680578744709194,
+     "head_deg": 2.0940671469470247,
+     "face": 0.019692765548825264,
+     "hand_curl": 0.12219614950723622
+    },
+    "live": {
+     "body_deg": 25.573341069148842,
+     "body_deg_p95": 65.83806383934444,
+     "limb_deg": 20.561705013875724,
+     "limb_depth_wrong": 0.2222222222222222,
+     "depth_wrong": 0.23614274867122248,
+     "root_cm": 37.171709878204524,
+     "head_deg": 2.2457288984299186,
+     "face": 0.025711800903081894,
+     "hand_curl": 0.11486253708864276
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 7.581491734389001,
+     "fid_motion": 0.1624949182882489,
+     "fid_face": 0.03759512631713131,
+     "fid_hand": 0.09518496335055326
+    },
+    "offline": {
+     "fid_body": 4.733063599040208,
+     "fid_motion": 0.11460435876333319,
+     "fid_face": 0.020599946037637915,
+     "fid_hand": 0.09324517721449128
+    },
+    "live": {
+     "fid_body": 3.139636239728229,
+     "fid_motion": 0.0760159164669546,
+     "fid_face": 0.017355144603694406,
+     "fid_hand": 0.008337038124472453
+    }
+   },
+   "sk": {
+    "cost": 1.1096242169307988,
+    "terms": {
+     "pops": 0.6705490932625313,
+     "jitter": 0.4390751236682675,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.0
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 5.064447479019728,
+     "p95": 14.222424783642687
+    },
+    "dev_self": 2.5854871765072237e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.13030471145306405,
+      "finger_p90": 0.2538865196960918,
+      "tracked": 0.7037037037037037,
+      "finger_jit": 0.02653538556889308,
+      "hand_frames": 540,
+      "spin_seen": 0.004301075268817204,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.15155111514265537
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.19076027511916874,
+      "finger_p90": 0.4040629315222037,
+      "tracked": 0.5705882352941176,
+      "finger_jit": 0.014322255068643472,
+      "hand_frames": 170,
+      "spin_seen": 0.0364963503649635,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.6035663282694004
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.10967187211966263,
+      "finger_p90": 0.23340548468017702,
+      "tracked": 1.0,
+      "finger_jit": 0.031186933883919677,
+      "hand_frames": 170,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.9130356665723363
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.06957253626834013
+     }
+    }
+   },
+   "delay_ms_p95": 22.718880198590337,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3891246038177479,
+      "jitter": 0.19456230190887394,
+      "foot_slide": 0.3891246038177479,
+      "floor": 0.0,
+      "hand_head": 0.027188490455630293,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 8.829216545790509,
+      "jitter": 0.13447149869784095,
+      "foot_slide": 0.4134431550064178,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.00027948364291417987,
+      "jump_height": 0.05308249592781067,
+      "fid_body": 7.581491734389001,
+      "fid_motion": 0.1624949182882489,
+      "fid_face": 0.03759512631713131,
+      "fid_hand": 0.09518496335055326
+     }
+    },
+    "offline": {
+     "cost": 1.1726166330175312,
+     "terms": {
+      "pops": 0.6010667398708758,
+      "jitter": 0.2377568958621817,
+      "foot_slide": 0.33186482206159296,
+      "floor": 0.0,
+      "hand_head": 0.0019281752228809152,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 13.638172330212976,
+      "jitter": 0.16432538985537085,
+      "foot_slide": 0.3526048924242565,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 1.982064566427677e-05,
+      "jump_height": 0.060101136565208435,
+      "fid_body": 4.733063599040208,
+      "fid_motion": 0.11460435876333319,
+      "fid_face": 0.020599946037637915,
+      "fid_hand": 0.09324517721449128
+     }
+    },
+    "live": {
+     "cost": 1.7697786158808955,
+     "terms": {
+      "pops": 0.5698084478967911,
+      "jitter": 0.24508469608771663,
+      "foot_slide": 0.8466530798554783,
+      "floor": 0.032407858160806526,
+      "hand_head": 0.07582453388010268,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 12.92892334933897,
+      "jitter": 0.16938999008274466,
+      "foot_slide": 0.899565118979979,
+      "floor": 0.0005552267464431558,
+      "levitate": 0.0,
+      "hand_head": 0.0007794370557521076,
+      "jump_height": 0.09197236597537994,
+      "fid_body": 3.139636239728229,
+      "fid_motion": 0.0760159164669546,
+      "fid_face": 0.017355144603694406,
+      "fid_hand": 0.008337038124472453
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_JB_basic",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.74370400037151,
+    "p95": 25.293213299300984,
+    "max": 29.08455199940363
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 27.397001114888855,
+     "body_deg_p95": 72.5607366706671,
+     "limb_deg": 17.14537245035246,
+     "limb_depth_wrong": 0.33436532507739936,
+     "depth_wrong": 0.3339517625231911,
+     "root_cm": 45.55076781774421,
+     "head_deg": 15.290310636845732,
+     "face": 0.025153515860438347,
+     "hand_curl": 0.1470502994857264
+    },
+    "live": {
+     "body_deg": 27.369464196854338,
+     "body_deg_p95": 71.899394411974,
+     "limb_deg": 18.015778832083253,
+     "limb_depth_wrong": 0.3219814241486068,
+     "depth_wrong": 0.336734693877551,
+     "root_cm": 60.52941317457839,
+     "head_deg": 24.312992344634164,
+     "face": 0.03585973381996155,
+     "hand_curl": 0.15315444605482614
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 11.316416638086782,
+     "fid_motion": 0.2591628644486935,
+     "fid_face": 0.020551113473372996,
+     "fid_hand": 0.1426265862504524
+    },
+    "offline": {
+     "fid_body": 8.493196301458381,
+     "fid_motion": 0.1846129382132644,
+     "fid_face": 0.012209379397825713,
+     "fid_hand": 0.12846663467886854
+    },
+    "live": {
+     "fid_body": 7.169406548375353,
+     "fid_motion": 0.16166558262662323,
+     "fid_face": 0.009146243251431109,
+     "fid_hand": 0.014663076892574702
+    }
+   },
+   "sk": {
+    "cost": 3.0833262776324992,
+    "terms": {
+     "pops": 0.5921171517058695,
+     "jitter": 0.517495684955568,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 1.9737134409710615
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 6.712291934851305,
+     "p95": 18.43126374308701
+    },
+    "dev_self": 2.713339334506507e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1496332976523462,
+      "finger_p90": 0.2857659883668409,
+      "tracked": 0.5469728601252609,
+      "finger_jit": 0.021902040629177496,
+      "hand_frames": 479,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.012793509082132474
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1686026391234846,
+      "finger_p90": 0.3440496453826025,
+      "tracked": 0.5664335664335665,
+      "finger_jit": 0.01391501896584543,
+      "hand_frames": 143,
+      "spin_seen": 0.009523809523809525,
+      "spin_hidden": 0.047619047619047616,
+      "wrist_pops": 0.1404799058215767
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1161662138626838,
+      "finger_p90": 0.29454838877287304,
+      "tracked": 0.972027972027972,
+      "finger_jit": 0.028160362058273717,
+      "hand_frames": 143,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.6230472379608835
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.06073954719903038
+     }
+    }
+   },
+   "delay_ms_p95": 25.293213299300984,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3903121439345153,
+      "jitter": 0.19515607196725765,
+      "foot_slide": 0.3903121439345153,
+      "floor": 0.0,
+      "hand_head": 0.024219640163711705,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 1.3082014855199773,
+      "jitter": 0.09536251256629372,
+      "foot_slide": 0.22825014736599436,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.00024820790785105737,
+      "jump_height": 0.07698588073253632,
+      "fid_body": 11.316416638086782,
+      "fid_motion": 0.2591628644486935,
+      "fid_face": 0.020551113473372996,
+      "fid_hand": 0.1426265862504524
+     }
+    },
+    "offline": {
+     "cost": 3.7270549629240803,
+     "terms": {
+      "pops": 2.279432609738441,
+      "jitter": 0.38092175094515596,
+      "foot_slide": 1.0626435056019492,
+      "floor": 0.004057096638534232,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 7.6399291504053375,
+      "jitter": 0.186136433753271,
+      "foot_slide": 0.6214219580927397,
+      "floor": 6.929661642323744e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.07165136933326721,
+      "fid_body": 8.493196301458381,
+      "fid_motion": 0.1846129382132644,
+      "fid_face": 0.012209379397825713,
+      "fid_hand": 0.12846663467886854
+     }
+    },
+    "live": {
+     "cost": 4.187690828926351,
+     "terms": {
+      "pops": 2.7935490422998894,
+      "jitter": 0.4607934637804061,
+      "foot_slide": 0.9178989657014174,
+      "floor": 0.0,
+      "hand_head": 0.01544935714463847,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 9.36308301906887,
+      "jitter": 0.22516554077598686,
+      "foot_slide": 0.5367769807941025,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0001583282240608992,
+      "jump_height": 0.15489572286605835,
+      "fid_body": 7.169406548375353,
+      "fid_motion": 0.16166558262662323,
+      "fid_face": 0.009146243251431109,
+      "fid_hand": 0.014663076892574702
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_KR_basic",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 120,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.906540997704724,
+    "p95": 24.974564296644527,
+    "max": 80.668009002693
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 23.860500950707202,
+     "body_deg_p95": 57.875716927511206,
+     "limb_deg": 14.771171265236532,
+     "limb_depth_wrong": 0.10413694721825963,
+     "depth_wrong": 0.1582687338501292,
+     "root_cm": 7.745624688422323,
+     "head_deg": 1.8281990633389809,
+     "face": 0.013264985755085945,
+     "hand_curl": 0.07987012188324807
+    },
+    "live": {
+     "body_deg": 23.69215374910459,
+     "body_deg_p95": 57.08750973195773,
+     "limb_deg": 14.840522143338672,
+     "limb_depth_wrong": 0.10699001426533523,
+     "depth_wrong": 0.15568475452196381,
+     "root_cm": 31.06324036555192,
+     "head_deg": 1.7188929143356142,
+     "face": 0.020642122253775597,
+     "hand_curl": 0.08360387470631377
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 5.350066624391637,
+     "fid_motion": 0.18776505830432344,
+     "fid_face": 0.022744885631933054,
+     "fid_hand": 0.07534658990390555
+    },
+    "offline": {
+     "fid_body": 3.010048777105796,
+     "fid_motion": 0.12421861806004142,
+     "fid_face": 0.012870367508929155,
+     "fid_hand": 0.0506229980762837
+    },
+    "live": {
+     "fid_body": 2.4103204906018942,
+     "fid_motion": 0.09890113499998798,
+     "fid_face": 0.012207417091802467,
+     "fid_hand": 0.022079585411662606
+    }
+   },
+   "sk": {
+    "cost": 2.6332967124232023,
+    "terms": {
+     "pops": 0.553220143991784,
+     "jitter": 0.3497280490609141,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 1.7303485193705042
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 2.6609831221385694,
+     "p95": 5.958108199714589
+    },
+    "dev_self": 2.3847576788147135e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.09678847833729866,
+      "finger_p90": 0.1347278901056429,
+      "tracked": 0.9515669515669516,
+      "finger_jit": 0.029354710543752133,
+      "hand_frames": 351,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.03557784391741631
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.11236571068790925,
+      "finger_p90": 0.18338644924495157,
+      "tracked": 0.94,
+      "finger_jit": 0.02062010771631079,
+      "hand_frames": 100,
+      "spin_seen": 0.014492753623188406,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.10136680050416487
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.09394392032557959,
+      "finger_p90": 0.13242707332512627,
+      "tracked": 0.95,
+      "finger_jit": 0.03120999145971041,
+      "hand_frames": 100,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.25842112193339883
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.0863759681259803
+     }
+    }
+   },
+   "delay_ms_p95": 24.974564296644527,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3060712648945063,
+      "jitter": 0.23130957836849791,
+      "foot_slide": 0.46261915673699583,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 0.6616052544242375,
+      "jitter": 0.07981393101350298,
+      "foot_slide": 0.08961250230196809,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.21290244162082672,
+      "fid_body": 5.350066624391637,
+      "fid_motion": 0.18776505830432344,
+      "fid_face": 0.022744885631933054,
+      "fid_hand": 0.07534658990390555
+     }
+    },
+    "offline": {
+     "cost": 3.5854461878197887,
+     "terms": {
+      "pops": 1.5009690910913003,
+      "jitter": 0.3341450662559057,
+      "foot_slide": 1.750332030472583,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 3.2445026740313265,
+      "jitter": 0.11529756551699873,
+      "foot_slide": 0.3390513142954535,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.23241707682609558,
+      "fid_body": 3.010048777105796,
+      "fid_motion": 0.12421861806004142,
+      "fid_face": 0.012870367508929155,
+      "fid_hand": 0.0506229980762837
+     }
+    },
+    "live": {
+     "cost": 4.477842471896589,
+     "terms": {
+      "pops": 1.1968575723571748,
+      "jitter": 0.33434628124962484,
+      "foot_slide": 2.9437499023582188,
+      "floor": 0.002888715931570266,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 2.587133617204706,
+      "jitter": 0.11536699523859029,
+      "foot_slide": 0.5702245379593428,
+      "floor": 4.162842357480862e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.32975853979587555,
+      "fid_body": 2.4103204906018942,
+      "fid_motion": 0.09890113499998798,
+      "fid_face": 0.012207417091802467,
+      "fid_hand": 0.022079585411662606
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_LO_basic",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 107,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 25.66830100113293,
+    "p95": 29.28614839911461,
+    "max": 34.61613500257954
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 26.21205926894183,
+     "body_deg_p95": 60.097246638083234,
+     "limb_deg": 14.557725385091729,
+     "limb_depth_wrong": 0.14453125,
+     "depth_wrong": 0.18224666142969365,
+     "root_cm": 11.348350389093017,
+     "head_deg": 4.267193485851721,
+     "face": 0.023395512253046036,
+     "hand_curl": 0.12963981455551646
+    },
+    "live": {
+     "body_deg": 24.938790193577805,
+     "body_deg_p95": 58.33889568482772,
+     "limb_deg": 14.528932125231206,
+     "limb_depth_wrong": 0.1484375,
+     "depth_wrong": 0.18303220738413198,
+     "root_cm": 10.65068878365151,
+     "head_deg": 6.797092191360153,
+     "face": 0.030091095715761185,
+     "hand_curl": 0.14344708482703641
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 7.033961998964957,
+     "fid_motion": 0.22874387536477725,
+     "fid_face": 0.020170658427941558,
+     "fid_hand": 0.13311101340891918
+    },
+    "offline": {
+     "fid_body": 4.386699890185361,
+     "fid_motion": 0.19703547090824625,
+     "fid_face": 0.008976439422467373,
+     "fid_hand": 0.0968606905912871
+    },
+    "live": {
+     "fid_body": 2.923965816631283,
+     "fid_motion": 0.10298807677263522,
+     "fid_face": 0.009430162249242558,
+     "fid_hand": 0.02743501438610721
+    }
+   },
+   "sk": {
+    "cost": 1.173577349795953,
+    "terms": {
+     "pops": 0.6667187702380241,
+     "jitter": 0.38995708290363185,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.11690149665429694
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 5.284634681519167,
+     "p95": 14.586780267846049
+    },
+    "dev_self": 2.759930808821173e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.12098563587233556,
+      "finger_p90": 0.25719491759751356,
+      "tracked": 0.7136150234741784,
+      "finger_jit": 0.02288080334150999,
+      "hand_frames": 213,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.00804289544235925,
+      "wrist_pops": 0.1690782233675489
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14455551962313015,
+      "finger_p90": 0.3222622755270441,
+      "tracked": 0.7058823529411765,
+      "finger_jit": 0.014363589639560706,
+      "hand_frames": 68,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.009708737864077669,
+      "wrist_pops": 0.39719736729206123
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.11176081614540367,
+      "finger_p90": 0.21664955075223574,
+      "tracked": 0.8676470588235294,
+      "finger_jit": 0.021648997749949647,
+      "hand_frames": 68,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.6152207935276838
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.062203436222012014
+     }
+    }
+   },
+   "delay_ms_p95": 29.28614839911461,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3990000279334263,
+      "jitter": 0.19950001396671316,
+      "foot_slide": 0.3990000279334263,
+      "floor": 0.002499930166434261,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 3.144488452548063,
+      "jitter": 0.09511558714814451,
+      "foot_slide": 0.16029218584548163,
+      "floor": 4.176992466863315e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.074308842420578,
+      "fid_body": 7.033961998964957,
+      "fid_motion": 0.22874387536477725,
+      "fid_face": 0.020170658427941558,
+      "fid_hand": 0.13311101340891918
+     }
+    },
+    "offline": {
+     "cost": 2.082348218688795,
+     "terms": {
+      "pops": 1.0015220807242844,
+      "jitter": 0.2897119526769903,
+      "foot_slide": 0.7911141852875202,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 7.892918289055563,
+      "jitter": 0.13812591756161563,
+      "foot_slide": 0.31781807803347395,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.14681476354599,
+      "fid_body": 4.386699890185361,
+      "fid_motion": 0.19703547090824625,
+      "fid_face": 0.008976439422467373,
+      "fid_hand": 0.0968606905912871
+     }
+    },
+    "live": {
+     "cost": 1.5669580005777526,
+     "terms": {
+      "pops": 0.8410343885262395,
+      "jitter": 0.2813253551103986,
+      "foot_slide": 0.44459825694111466,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 6.628127162331527,
+      "jitter": 0.13412744089055803,
+      "foot_slide": 0.17861058004756108,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.16226983070373535,
+      "fid_body": 2.923965816631283,
+      "fid_motion": 0.10298807677263522,
+      "fid_face": 0.009430162249242558,
+      "fid_hand": 0.02743501438610721
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_JS_adv",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 200,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 24.27413599798456,
+    "p95": 30.223984603071585,
+    "max": 65.70444600220071
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 30.884823775281003,
+     "body_deg_p95": 82.32679416665016,
+     "limb_deg": 19.97134154232995,
+     "limb_depth_wrong": 0.2771392081736909,
+     "depth_wrong": 0.30432645034414946,
+     "root_cm": 24.90913197688937,
+     "head_deg": 20.4240428598493,
+     "face": 0.01803569309413433,
+     "hand_curl": 0.2123209444220191
+    },
+    "live": {
+     "body_deg": 30.284329839470182,
+     "body_deg_p95": 79.10889381131777,
+     "limb_deg": 20.827433303399044,
+     "limb_depth_wrong": 0.2937420178799489,
+     "depth_wrong": 0.3058013765978368,
+     "root_cm": 15.67357631225815,
+     "head_deg": 23.710014255474665,
+     "face": 0.02107936330139637,
+     "hand_curl": 0.19788272581927271
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 7.305658125850966,
+     "fid_motion": 0.23558735705651268,
+     "fid_face": 0.017604654593341682,
+     "fid_hand": 0.1412830949604285
+    },
+    "offline": {
+     "fid_body": 7.205085107296361,
+     "fid_motion": 0.17574978325749802,
+     "fid_face": 0.010508653130910485,
+     "fid_hand": 0.15054930655036258
+    },
+    "live": {
+     "fid_body": 6.61531495991573,
+     "fid_motion": 0.1679510071404784,
+     "fid_face": 0.010076295198825856,
+     "fid_hand": 0.023405629655623202
+    }
+   },
+   "sk": {
+    "cost": 1.4928606988909514,
+    "terms": {
+     "pops": 0.6344277714773946,
+     "jitter": 0.4333936769359909,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.42503925047756574
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 8.343311306486191,
+     "p95": 18.32231380642755
+    },
+    "dev_self": 2.612249357982473e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1897434513077427,
+      "finger_p90": 0.37864137918546614,
+      "tracked": 0.46047430830039526,
+      "finger_jit": 0.022436624650467446,
+      "hand_frames": 506,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.001669449081803005,
+      "wrist_pops": 0.027869149051460776
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.17511073787459477,
+      "finger_p90": 0.37339277335063137,
+      "tracked": 0.4966887417218543,
+      "finger_jit": 0.017186159722336804,
+      "hand_frames": 151,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.027932960893854747,
+      "wrist_pops": 0.2892139445020597
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.11477243581334495,
+      "finger_p90": 0.21116711298298652,
+      "tracked": 0.9668874172185431,
+      "finger_jit": 0.03009862726746702,
+      "hand_frames": 151,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.5776354888586728
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.083928115536223
+     }
+    }
+   },
+   "delay_ms_p95": 30.223984603071585,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.38421161631421175,
+      "jitter": 0.19210580815710587,
+      "foot_slide": 0.38421161631421175,
+      "floor": 0.004669249266922372,
+      "hand_head": 0.006944607655265088,
+      "levitate": 0.02785710229228318,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 2.49356685753827,
+      "jitter": 0.08883197243095084,
+      "foot_slide": 0.1005146292100093,
+      "floor": 8.101870720299127e-05,
+      "levitate": 0.00014500916218785736,
+      "hand_head": 7.229981979082823e-05,
+      "jump_height": 0.06515068809191386,
+      "fid_body": 7.305658125850966,
+      "fid_motion": 0.23558735705651268,
+      "fid_face": 0.017604654593341682,
+      "fid_hand": 0.1412830949604285
+     }
+    },
+    "offline": {
+     "cost": 2.453120499057423,
+     "terms": {
+      "pops": 1.028931387792113,
+      "jitter": 0.3147369810041734,
+      "foot_slide": 1.0968456169487157,
+      "floor": 0.0,
+      "hand_head": 0.011645578325672668,
+      "levitate": 0.0009609349867479541,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 6.677854334266172,
+      "jitter": 0.14553806096637406,
+      "foot_slide": 0.2869487173393045,
+      "floor": 0.0,
+      "levitate": 5.0021131373711136e-06,
+      "hand_head": 0.00012124129340377682,
+      "jump_height": 0.06512067715326945,
+      "fid_body": 7.205085107296361,
+      "fid_motion": 0.17574978325749802,
+      "fid_face": 0.010508653130910485,
+      "fid_hand": 0.15054930655036258
+     }
+    },
+    "live": {
+     "cost": 3.6404515292417785,
+     "terms": {
+      "pops": 1.0564359272099204,
+      "jitter": 0.369355055317136,
+      "foot_slide": 1.8762936144769298,
+      "floor": 0.07303336443935202,
+      "hand_head": 0.0,
+      "levitate": 0.2653335677984407,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 6.8563611909355195,
+      "jitter": 0.17079409730460307,
+      "foot_slide": 0.49086219401035,
+      "floor": 0.001267241997868603,
+      "levitate": 0.0013811845167192888,
+      "hand_head": 0.0,
+      "jump_height": 0.2141178548336029,
+      "fid_body": 6.61531495991573,
+      "fid_motion": 0.1679510071404784,
+      "fid_face": 0.010076295198825856,
+      "fid_hand": 0.023405629655623202
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_PO_basic",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 107,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.190071001299657,
+    "p95": 22.152083399123512,
+    "max": 27.432417002273723
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 22.650602065016457,
+     "body_deg_p95": 57.73666991027779,
+     "limb_deg": 16.4785031453518,
+     "limb_depth_wrong": 0.30238726790450926,
+     "depth_wrong": 0.31212121212121213,
+     "root_cm": 21.451474711758085,
+     "head_deg": 27.66732437848918,
+     "face": 0.026778189465403557,
+     "hand_curl": 0.09446437140386932
+    },
+    "live": {
+     "body_deg": 21.51586757860319,
+     "body_deg_p95": 55.574920730144456,
+     "limb_deg": 14.652599951340136,
+     "limb_depth_wrong": 0.1962864721485411,
+     "depth_wrong": 0.24646464646464647,
+     "root_cm": 31.780588565654956,
+     "head_deg": 35.154977393412125,
+     "face": 0.04429030418395996,
+     "hand_curl": 0.09080607245835982
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 5.6538331976058585,
+     "fid_motion": 0.22530047353833904,
+     "fid_face": 0.020189882608702667,
+     "fid_hand": 0.0810792478653717
+    },
+    "offline": {
+     "fid_body": 2.6533140264784123,
+     "fid_motion": 0.16491224154066675,
+     "fid_face": 0.013864883445477457,
+     "fid_hand": 0.054255299120380976
+    },
+    "live": {
+     "fid_body": 2.414298321955886,
+     "fid_motion": 0.1491264456843866,
+     "fid_face": 0.014477902063343371,
+     "fid_hand": 0.037172738828442395
+    }
+   },
+   "sk": {
+    "cost": 1.382114596907669,
+    "terms": {
+     "pops": 0.7781045280574254,
+     "jitter": 0.6040100688502436,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.0
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 4.9723856465314205,
+     "p95": 9.064417730575334
+    },
+    "dev_self": 2.3765270343701132e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.11030431929578526,
+      "finger_p90": 0.17558070878314966,
+      "tracked": 0.9128712871287129,
+      "finger_jit": 0.02209507257450354,
+      "hand_frames": 505,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.0455186454865992
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.13137297650409752,
+      "finger_p90": 0.23399141512074928,
+      "tracked": 0.8243243243243243,
+      "finger_jit": 0.012808212432002862,
+      "hand_frames": 148,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.034462731296743716
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.11040969517959463,
+      "finger_p90": 0.18625568511521381,
+      "tracked": 0.8918918918918919,
+      "finger_jit": 0.01962886438319006,
+      "hand_frames": 148,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.31076444566657535
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.09995168016775852
+     }
+    }
+   },
+   "delay_ms_p95": 22.152083399123512,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.22969819468098326,
+      "jitter": 0.25676726843967224,
+      "foot_slide": 0.5135345368793445,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 0.44728869858844783,
+      "jitter": 0.05134943574330136,
+      "foot_slide": 0.0965549696784952,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.04167136549949646,
+      "fid_body": 5.6538331976058585,
+      "fid_motion": 0.22530047353833904,
+      "fid_face": 0.020189882608702667,
+      "fid_hand": 0.0810792478653717
+     }
+    },
+    "offline": {
+     "cost": 1.726701001055971,
+     "terms": {
+      "pops": 0.6955960504351375,
+      "jitter": 0.3525021516113604,
+      "foot_slide": 0.6786027990094732,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 1.3545263277951032,
+      "jitter": 0.07049491429938946,
+      "foot_slide": 0.12759117055742686,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.057750195264816284,
+      "fid_body": 2.6533140264784123,
+      "fid_motion": 0.16491224154066675,
+      "fid_face": 0.013864883445477457,
+      "fid_hand": 0.054255299120380976
+     }
+    },
+    "live": {
+     "cost": 2.092254578591422,
+     "terms": {
+      "pops": 1.2855298703452855,
+      "jitter": 0.47275253239502946,
+      "foot_slide": 0.3339721758511069,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 2.5032977882212473,
+      "jitter": 0.09454310875455348,
+      "foot_slide": 0.06279358250902038,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.08414459228515625,
+      "fid_body": 2.414298321955886,
+      "fid_motion": 0.1491264456843866,
+      "fid_face": 0.014477902063343371,
+      "fid_hand": 0.037172738828442395
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_LH_adv",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 200,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 24.75454749946948,
+    "p95": 31.770009197498435,
+    "max": 58.50378000468481
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 26.328722139786755,
+     "body_deg_p95": 61.48571953215208,
+     "limb_deg": 15.724286057767241,
+     "limb_depth_wrong": 0.11431623931623931,
+     "depth_wrong": 0.16273490603758498,
+     "root_cm": 9.320351351177775,
+     "head_deg": 1.8844342556887903,
+     "face": 0.013127886690199375,
+     "hand_curl": 0.19584324178733556
+    },
+    "live": {
+     "body_deg": 25.39968122077298,
+     "body_deg_p95": 58.61442903558002,
+     "limb_deg": 15.638845034493611,
+     "limb_depth_wrong": 0.11004273504273504,
+     "depth_wrong": 0.15593762495002,
+     "root_cm": 31.690470851124225,
+     "head_deg": 2.8856986713072508,
+     "face": 0.019740721210837364,
+     "hand_curl": 0.18385348094825557
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 6.208714741287101,
+     "fid_motion": 0.17185458178677826,
+     "fid_face": 0.02602993533142312,
+     "fid_hand": 0.16081567504955732
+    },
+    "offline": {
+     "fid_body": 3.6006563621330865,
+     "fid_motion": 0.11352791413442243,
+     "fid_face": 0.016621996506419972,
+     "fid_hand": 0.1537874156589095
+    },
+    "live": {
+     "fid_body": 2.61490830897286,
+     "fid_motion": 0.0855351147241491,
+     "fid_face": 0.014506241002178573,
+     "fid_hand": 0.04780897496866372
+    }
+   },
+   "sk": {
+    "cost": 1.8601650122917903,
+    "terms": {
+     "pops": 0.665503938873996,
+     "jitter": 0.42860203782182965,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.7660590355959647
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 5.416691461232418,
+     "p95": 14.459459975029898
+    },
+    "dev_self": 2.4798597157029954e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.18458135530296027,
+      "finger_p90": 0.3520609332716316,
+      "tracked": 0.6786885245901639,
+      "finger_jit": 0.04845678049077388,
+      "hand_frames": 305,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.08288801029280264
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1976179797383541,
+      "finger_p90": 0.3425280979135201,
+      "tracked": 0.6161616161616161,
+      "finger_jit": 0.02378607171270362,
+      "hand_frames": 99,
+      "spin_seen": 0.01818181818181818,
+      "spin_hidden": 0.008403361344537815,
+      "wrist_pops": 0.20894868112565065
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.16794751195724897,
+      "finger_p90": 0.34435140405258374,
+      "tracked": 0.98989898989899,
+      "finger_jit": 0.06164474111186453,
+      "hand_frames": 99,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.6964334300974374
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.09498643207412683
+     }
+    }
+   },
+   "delay_ms_p95": 31.770009197498435,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.39945078705793313,
+      "jitter": 0.19972539352896657,
+      "foot_slide": 0.39945078705793313,
+      "floor": 0.0013730323551671114,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 3.1505103333293794,
+      "jitter": 0.10589498257116348,
+      "foot_slide": 0.37156932156917016,
+      "floor": 2.2915336083991376e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.07663185397783916,
+      "fid_body": 6.208714741287101,
+      "fid_motion": 0.17185458178677826,
+      "fid_face": 0.02602993533142312,
+      "fid_hand": 0.16081567504955732
+     }
+    },
+    "offline": {
+     "cost": 1.5798481915836173,
+     "terms": {
+      "pops": 0.8854860907800483,
+      "jitter": 0.24127965766214907,
+      "foot_slide": 0.43613870734471727,
+      "floor": 0.013232934875825534,
+      "hand_head": 0.003710800920877321,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 6.98392184821851,
+      "jitter": 0.12792717386336733,
+      "foot_slide": 0.4056964433384085,
+      "floor": 0.00022085215174714933,
+      "levitate": 0.0,
+      "hand_head": 3.715902975891882e-05,
+      "jump_height": 0.07731789350509644,
+      "fid_body": 3.6006563621330865,
+      "fid_motion": 0.11352791413442243,
+      "fid_face": 0.016621996506419972,
+      "fid_hand": 0.1537874156589095
+     }
+    },
+    "live": {
+     "cost": 1.761138270029483,
+     "terms": {
+      "pops": 0.9064402929296476,
+      "jitter": 0.2766592677262901,
+      "foot_slide": 0.5744759753772799,
+      "floor": 0.003562733996265465,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 7.149189842519422,
+      "jitter": 0.14668554567037248,
+      "foot_slide": 0.5343778391348244,
+      "floor": 5.9460541184660037e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.10549458861351013,
+      "fid_body": 2.61490830897286,
+      "fid_motion": 0.0855351147241491,
+      "fid_face": 0.014506241002178573,
+      "fid_hand": 0.04780897496866372
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_MH_adv",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 200,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 20.4083834978519,
+    "p95": 32.844118098000756,
+    "max": 36.90851799910888
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 30.11691611842408,
+     "body_deg_p95": 84.4666619195849,
+     "limb_deg": 18.239169975144183,
+     "limb_depth_wrong": 0.146,
+     "depth_wrong": 0.23266932270916335,
+     "root_cm": 30.981190193679584,
+     "head_deg": 9.316083510668157,
+     "face": 0.0288899764418602,
+     "hand_curl": 0.2334713287268669
+    },
+    "live": {
+     "body_deg": 29.414042716137182,
+     "body_deg_p95": 78.85158076531322,
+     "limb_deg": 18.858019680100778,
+     "limb_depth_wrong": 0.143,
+     "depth_wrong": 0.2239043824701195,
+     "root_cm": 52.252221847937435,
+     "head_deg": 12.178489958212989,
+     "face": 0.0361972376704216,
+     "hand_curl": 0.2331170920659369
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 7.737294603249893,
+     "fid_motion": 0.18488707104580682,
+     "fid_face": 0.02890177213402813,
+     "fid_hand": 0.21571114339771522
+    },
+    "offline": {
+     "fid_body": 4.407871911773395,
+     "fid_motion": 0.10874427153027677,
+     "fid_face": 0.013563090051342834,
+     "fid_hand": 0.1723650320388161
+    },
+    "live": {
+     "fid_body": 2.9089818706309734,
+     "fid_motion": 0.07702363973920956,
+     "fid_face": 0.013583253057451582,
+     "fid_hand": 0.06551392284141007
+    }
+   },
+   "sk": {
+    "cost": 1.7955960080700784,
+    "terms": {
+     "pops": 0.627107015832171,
+     "jitter": 0.41811363303557175,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.7503753592023354
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 6.786617479253854,
+     "p95": 15.098564314512716
+    },
+    "dev_self": 2.572035373618039e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.18248181559839127,
+      "finger_p90": 0.30679173497744866,
+      "tracked": 0.5210084033613446,
+      "finger_jit": 0.04531979557427905,
+      "hand_frames": 357,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.002728512960436562,
+      "wrist_pops": 0.06245645647632518
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1930514551917288,
+      "finger_p90": 0.3752624411274201,
+      "tracked": 0.5752212389380531,
+      "finger_jit": 0.031365050527559314,
+      "hand_frames": 113,
+      "spin_seen": 0.019230769230769232,
+      "spin_hidden": 0.02403846153846154,
+      "wrist_pops": 0.5008919691538914
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.14716875586956815,
+      "finger_p90": 0.27550280743839256,
+      "tracked": 0.9380530973451328,
+      "finger_jit": 0.05166519673905239,
+      "hand_frames": 113,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.8023930904182913
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.07861003457873064
+     }
+    }
+   },
+   "delay_ms_p95": 32.844118098000756,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.39956915562619766,
+      "jitter": 0.19978457781309883,
+      "foot_slide": 0.39956915562619766,
+      "floor": 0.0010771109345058944,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 5.17384586574757,
+      "jitter": 0.09417977163555251,
+      "foot_slide": 0.42333892955704333,
+      "floor": 1.7971205890802814e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.10060007373491923,
+      "fid_body": 7.737294603249893,
+      "fid_motion": 0.18488707104580682,
+      "fid_face": 0.02890177213402813,
+      "fid_hand": 0.21571114339771522
+     }
+    },
+    "offline": {
+     "cost": 1.7677290992168568,
+     "terms": {
+      "pops": 0.9143406542490892,
+      "jitter": 0.3558721354984462,
+      "foot_slide": 0.4961377639903297,
+      "floor": 0.0013785454789916856,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.83939637797561,
+      "jitter": 0.1677604789097119,
+      "foot_slide": 0.5256522605988667,
+      "floor": 2.3000532107827557e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.10249156753222148,
+      "fid_body": 4.407871911773395,
+      "fid_motion": 0.10874427153027677,
+      "fid_face": 0.013563090051342834,
+      "fid_hand": 0.1723650320388161
+     }
+    },
+    "live": {
+     "cost": 1.7332964905148311,
+     "terms": {
+      "pops": 0.8542933519594649,
+      "jitter": 0.3735534274719958,
+      "foot_slide": 0.5024622269435226,
+      "floor": 0.0029874841398478515,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.061870179253935,
+      "jitter": 0.17609555691482331,
+      "foot_slide": 0.5323529564331884,
+      "floor": 4.984509102337024e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.13608850042025247,
+      "fid_body": 2.9089818706309734,
+      "fid_motion": 0.07702363973920956,
+      "fid_face": 0.013583253057451582,
+      "fid_hand": 0.06551392284141007
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "expressions",
+   "fps": 10.0,
+   "src_fps": 25.0,
+   "frames": 73,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 24.345122001250274,
+    "p95": 35.42041040054754,
+    "max": 68.83093299984466
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 22.636317796842317,
+     "body_deg_p95": 59.24100358343261,
+     "limb_deg": 14.376344304935683,
+     "limb_depth_wrong": 0.3368421052631579,
+     "depth_wrong": 0.21727019498607242,
+     "root_cm": 3.072165032772714,
+     "head_deg": 3.5444199866619956,
+     "face": 0.0022968852426856756,
+     "hand_curl": 0.2801893765496303
+    },
+    "live": {
+     "body_deg": 19.463908264583154,
+     "body_deg_p95": 45.28119315989733,
+     "limb_deg": 14.669266456322408,
+     "limb_depth_wrong": 0.34210526315789475,
+     "depth_wrong": 0.17409470752089137,
+     "root_cm": 4.140110972701985,
+     "head_deg": 3.536086080519806,
+     "face": 0.0037023168988525867,
+     "hand_curl": 0.23608753824340872
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 11.422506982304318,
+     "fid_motion": 0.5809709117609603,
+     "fid_face": 0.0084421620071525,
+     "fid_hand": 0.10619283158357723
+    },
+    "offline": {
+     "fid_body": 5.921201457623486,
+     "fid_motion": 0.25940725198053327,
+     "fid_face": 0.0070866166166791734,
+     "fid_hand": 0.011697199755462748
+    },
+    "live": {
+     "fid_body": 5.379194431875973,
+     "fid_motion": 0.30416017376213167,
+     "fid_face": 0.0071544900111963645,
+     "fid_hand": 0.07365800692798084
+    }
+   },
+   "sk": {
+    "cost": 70.40651677136402,
+    "terms": {
+     "pops": 1.0122830415387494,
+     "jitter": 0.6276765800576224,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 68.62751025071229,
+     "fid_motion": 0.13904689905536857,
+     "jump_height": 0.0
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 9.18405265672611,
+     "p95": 25.934685745778967
+    },
+    "dev_self": 2.880932802832663e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": {
+      "face": 0.8686525324809738,
+      "blink_f1": 0.8571428571428571,
+      "blink_recall": 0.75,
+      "blink_precision": 1.0,
+      "blinks_true": 4,
+      "blinks_avatar": 3,
+      "blinks_false": 0,
+      "expr_r": 0.8801622078190906,
+      "r": {
+       "jaw": 0.9645237727708068,
+       "smile": 0.9896885106570956,
+       "brow": 0.6862743400293692
+      },
+      "face_s": 7.240000000000006
+     },
+     "hands": {
+      "finger_err": 0.13403196385016486,
+      "finger_p90": 0.22061265130697885,
+      "tracked": 1.0,
+      "finger_jit": 0.030790089916708573,
+      "hand_frames": 70,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.0
+     }
+    },
+    "offline": {
+     "face": {
+      "face": 0.77641303872382,
+      "blink_f1": 0.6666666666666666,
+      "blink_recall": 0.5,
+      "blink_precision": 1.0,
+      "blinks_true": 4,
+      "blinks_avatar": 2,
+      "blinks_false": 0,
+      "expr_r": 0.8861594107809733,
+      "r": {
+       "jaw": 0.9637607880969349,
+       "smile": 0.9892871236715133,
+       "brow": 0.7054303205744717
+      },
+      "face_s": 7.67999999999995
+     },
+     "hands": {
+      "finger_err": 0.12791600934726988,
+      "finger_p90": 0.14791043828421513,
+      "tracked": 0.9166666666666666,
+      "finger_jit": 0.006424838589303629,
+      "hand_frames": 24,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.001261757580050756
+     }
+    },
+    "live": {
+     "face": {
+      "face": 0.8716511339619152,
+      "blink_f1": 0.8571428571428571,
+      "blink_recall": 0.75,
+      "blink_precision": 1.0,
+      "blinks_true": 4,
+      "blinks_avatar": 3,
+      "blinks_false": 0,
+      "expr_r": 0.8861594107809733,
+      "r": {
+       "jaw": 0.9637607880969349,
+       "smile": 0.9892871236715133,
+       "brow": 0.7054303205744717
+      },
+      "face_s": 7.67999999999995
+     },
+     "hands": {
+      "finger_err": 0.14436661958409205,
+      "finger_p90": 0.21911593126425388,
+      "tracked": 0.875,
+      "finger_jit": 0.008334434157196898,
+      "hand_frames": 24,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.12521619671653536
+     }
+    },
+    "raw": {
+     "face": {
+      "face": 0.77641303872382,
+      "blink_f1": 0.6666666666666666,
+      "blink_recall": 0.5,
+      "blink_precision": 1.0,
+      "blinks_true": 4,
+      "blinks_avatar": 2,
+      "blinks_false": 0,
+      "expr_r": 0.8861594107809733,
+      "r": {
+       "jaw": 0.9637607880969349,
+       "smile": 0.9892871236715133,
+       "brow": 0.7054303205744717
+      },
+      "face_s": 7.67999999999995
+     },
+     "hands": {
+      "finger_err": 0.10193014133912391
+     }
+    }
+   },
+   "delay_ms_p95": 35.42041040054754,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.22713041279050122,
+      "jitter": 0.24086860290007553,
+      "foot_slide": 0.5320009843094233,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 0.4269360762280042,
+      "jitter": 0.018110387762740012,
+      "foot_slide": 0.045136791162093265,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.004493415355682373,
+      "fid_body": 11.422506982304318,
+      "fid_motion": 0.5809709117609603,
+      "fid_face": 0.0084421620071525,
+      "fid_hand": 0.10619283158357723
+     }
+    },
+    "offline": {
+     "cost": 2.9912952296874455,
+     "terms": {
+      "pops": 0.7045788268489436,
+      "jitter": 1.028835586864569,
+      "foot_slide": 1.211187543915243,
+      "floor": 0.001276550618625195,
+      "hand_head": 0.0,
+      "levitate": 0.045416721440064735,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 1.3243938406684324,
+      "jitter": 0.0773559160383941,
+      "foot_slide": 0.10276131217838923,
+      "floor": 1.59968453226611e-05,
+      "levitate": 0.00017073923838324852,
+      "hand_head": 0.0,
+      "jump_height": 0.005822479724884033,
+      "fid_body": 5.921201457623486,
+      "fid_motion": 0.25940725198053327,
+      "fid_face": 0.0070866166166791734,
+      "fid_hand": 0.011697199755462748
+     }
+    },
+    "live": {
+     "cost": 4.733031998001547,
+     "terms": {
+      "pops": 1.2607325297266305,
+      "jitter": 2.011057540896543,
+      "foot_slide": 1.3721493985143378,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.08909252886403482,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 2.3697936036023597,
+      "jitter": 0.15120705413784488,
+      "foot_slide": 0.11641786889610557,
+      "floor": 0.0,
+      "levitate": 0.000334933699341491,
+      "hand_head": 0.0,
+      "jump_height": 0.022131502628326416,
+      "fid_body": 5.379194431875973,
+      "fid_motion": 0.30416017376213167,
+      "fid_face": 0.0071544900111963645,
+      "fid_hand": 0.07365800692798084
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "dance",
+   "fps": 10.0,
+   "src_fps": 30.0,
+   "frames": 161,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 24.44166300119832,
+    "p95": 32.96090000367258,
+    "max": 63.36335100058932
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 30.489459981850707,
+     "body_deg_p95": 74.85169523759814,
+     "limb_deg": 18.099010437212836,
+     "limb_depth_wrong": 0.23148148148148148,
+     "depth_wrong": 0.24355971896955503,
+     "root_cm": 26.028308964396,
+     "head_deg": 23.288990104706357,
+     "face": 0.018580026924610138,
+     "hand_curl": 0.32223376919485464
+    },
+    "live": {
+     "body_deg": 31.15898390923478,
+     "body_deg_p95": 75.98044358204011,
+     "limb_deg": 19.80877433664524,
+     "limb_depth_wrong": 0.2574074074074074,
+     "depth_wrong": 0.25644028103044497,
+     "root_cm": 30.87899832861214,
+     "head_deg": 28.074182932029387,
+     "face": 0.030594469979405403,
+     "hand_curl": 0.31313816353462015
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 13.534343718221617,
+     "fid_motion": 0.4932122009906038,
+     "fid_face": 0.011982827677815505,
+     "fid_hand": 0.21476888793136978
+    },
+    "offline": {
+     "fid_body": 7.4568373100780345,
+     "fid_motion": 0.359247552448382,
+     "fid_face": 0.005351134293526377,
+     "fid_hand": 0.22457974571027722
+    },
+    "live": {
+     "fid_body": 6.955771439852239,
+     "fid_motion": 0.3511945654867441,
+     "fid_face": 0.0048880447555848085,
+     "fid_hand": 0.032567948934671534
+    }
+   },
+   "sk": {
+    "cost": 2.7839213891746817,
+    "terms": {
+     "pops": 0.8679013497448648,
+     "jitter": 0.717225833492397,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 1.1987942059374197
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 7.2547117338460945,
+     "p95": 17.751342261252248
+    },
+    "dev_self": 2.5143025131610447e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": {
+      "face": 0.4298945432105743,
+      "blink_f1": NaN,
+      "blink_recall": NaN,
+      "blink_precision": NaN,
+      "blinks_true": 0,
+      "blinks_avatar": 4,
+      "blinks_false": 0,
+      "expr_r": 0.4298945432105743,
+      "r": {
+       "smile": 0.427958396414472,
+       "brow": 0.4318306900066766
+      },
+      "face_s": 3.233333333333322
+     },
+     "hands": {
+      "finger_err": 0.24319662040801743,
+      "finger_p90": 0.45419307588930685,
+      "tracked": 0.32065217391304346,
+      "finger_jit": 0.03663152706623611,
+      "hand_frames": 184,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.0
+     }
+    },
+    "offline": {
+     "face": {
+      "face": 0.4602316322768204,
+      "blink_f1": NaN,
+      "blink_recall": NaN,
+      "blink_precision": NaN,
+      "blinks_true": 0,
+      "blinks_avatar": 4,
+      "blinks_false": 0,
+      "expr_r": 0.4602316322768204,
+      "r": {
+       "smile": 0.4653834737320613,
+       "brow": 0.4550797908215795
+      },
+      "face_s": 3.2999999999999883
+     },
+     "hands": {
+      "finger_err": 0.29203951490782204,
+      "finger_p90": 0.5060816273217716,
+      "tracked": 0.11475409836065574,
+      "finger_jit": 0.01514161414948632,
+      "hand_frames": 61,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.02,
+      "wrist_pops": 0.05163648741467323
+     }
+    },
+    "live": {
+     "face": {
+      "face": 0.4602316322768204,
+      "blink_f1": NaN,
+      "blink_recall": NaN,
+      "blink_precision": NaN,
+      "blinks_true": 0,
+      "blinks_avatar": 2,
+      "blinks_false": 0,
+      "expr_r": 0.4602316322768204,
+      "r": {
+       "smile": 0.4653834737320613,
+       "brow": 0.4550797908215795
+      },
+      "face_s": 3.2999999999999883
+     },
+     "hands": {
+      "finger_err": 0.1696137007757797,
+      "finger_p90": 0.3424938818508976,
+      "tracked": 0.9344262295081968,
+      "finger_jit": 0.03879438251725609,
+      "hand_frames": 61,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.7174860235408222
+     }
+    },
+    "raw": {
+     "face": {
+      "face": 0.4602316322768204,
+      "blink_f1": NaN,
+      "blink_recall": NaN,
+      "blink_precision": NaN,
+      "blinks_true": 0,
+      "blinks_avatar": 1,
+      "blinks_false": 0,
+      "expr_r": 0.4602316322768204,
+      "r": {
+       "smile": 0.4653834737320613,
+       "brow": 0.4550797908215795
+      },
+      "face_s": 3.2999999999999883
+     },
+     "hands": {
+      "finger_err": 0.07317821828390385
+     }
+    }
+   },
+   "delay_ms_p95": 32.96090000367258,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.1270920574959693,
+      "jitter": 0.29096931416801025,
+      "foot_slide": 0.5819386283360205,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 0.2183942623973474,
+      "jitter": 0.03451433535799743,
+      "foot_slide": 0.08750556693453512,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.036877294381459556,
+      "fid_body": 13.534343718221617,
+      "fid_motion": 0.4932122009906038,
+      "fid_face": 0.011982827677815505,
+      "fid_hand": 0.21476888793136978
+     }
+    },
+    "offline": {
+     "cost": 3.4876871186040583,
+     "terms": {
+      "pops": 2.0977993401728345,
+      "jitter": 1.0618701655318408,
+      "foot_slide": 0.32801761289938314,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 3.60484634981394,
+      "jitter": 0.12595741617844985,
+      "foot_slide": 0.049323701475784534,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.04270623127619425,
+      "fid_body": 7.4568373100780345,
+      "fid_motion": 0.359247552448382,
+      "fid_face": 0.005351134293526377,
+      "fid_hand": 0.22457974571027722
+     }
+    },
+    "live": {
+     "cost": 7.060370103464838,
+     "terms": {
+      "pops": 3.815425451597198,
+      "jitter": 2.0220270625058308,
+      "foot_slide": 1.2212705319051211,
+      "floor": 0.0016470574566881937,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 6.556405204629433,
+      "jitter": 0.2398497598890289,
+      "foot_slide": 0.1836413069542647,
+      "floor": 1.8868627222745062e-05,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.10417098800341289,
+      "fid_body": 6.955771439852239,
+      "fid_motion": 0.3511945654867441,
+      "fid_face": 0.0048880447555848085,
+      "fid_hand": 0.032567948934671534
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "aist_WA_adv",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 200,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 25.804853496083524,
+    "p95": 32.8673802447156,
+    "max": 36.45467200112762
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 33.17456687099493,
+     "body_deg_p95": 84.5245220844411,
+     "limb_deg": 22.74656543224123,
+     "limb_depth_wrong": 0.21905805038335158,
+     "depth_wrong": 0.27537473233404713,
+     "root_cm": 25.930098123707406,
+     "head_deg": 5.982013257064175,
+     "face": 0.014628159813582897,
+     "hand_curl": 0.20079805642161963
+    },
+    "live": {
+     "body_deg": 32.406498914387484,
+     "body_deg_p95": 77.01669875761645,
+     "limb_deg": 23.46974625379479,
+     "limb_depth_wrong": 0.23548740416210295,
+     "depth_wrong": 0.28308351177730195,
+     "root_cm": 45.451065462420864,
+     "head_deg": 13.181654294733763,
+     "face": 0.01826692558825016,
+     "hand_curl": 0.23077321241888285
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 10.324689079657025,
+     "fid_motion": 0.2466912229348842,
+     "fid_face": 0.012439327169796765,
+     "fid_hand": 0.18617266357607723
+    },
+    "offline": {
+     "fid_body": 4.711914973310348,
+     "fid_motion": 0.12630373065886868,
+     "fid_face": 0.005689904576288309,
+     "fid_hand": 0.1824620718916662
+    },
+    "live": {
+     "fid_body": 3.427648278824761,
+     "fid_motion": 0.08841747723773763,
+     "fid_face": 0.005603784331454779,
+     "fid_hand": 0.04750587222694042
+    }
+   },
+   "sk": {
+    "cost": 1.835521888361802,
+    "terms": {
+     "pops": 0.6743544624296991,
+     "jitter": 0.38231133434085707,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.778856091591246
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 8.861594148841982,
+     "p95": 24.84041108536879
+    },
+    "dev_self": 2.6680639185015075e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.20133718804367715,
+      "finger_p90": 0.387863139062452,
+      "tracked": 0.4178321678321678,
+      "finger_jit": 0.02662147584694038,
+      "hand_frames": 572,
+      "spin_seen": 0.00228310502283105,
+      "spin_hidden": 0.020242914979757085,
+      "wrist_pops": 0.06505996420483048
+     }
+    },
+    "offline": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.19912605853608625,
+      "finger_p90": 0.3973936924454021,
+      "tracked": 0.5027027027027027,
+      "finger_jit": 0.018491421089196707,
+      "hand_frames": 185,
+      "spin_seen": 0.03361344537815126,
+      "spin_hidden": 0.05303030303030303,
+      "wrist_pops": 0.3781376867776652
+     }
+    },
+    "live": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.1511344491203915,
+      "finger_p90": 0.30919398587546765,
+      "tracked": 0.9621621621621622,
+      "finger_jit": 0.03591130682842589,
+      "hand_frames": 185,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.7240235312270046
+     }
+    },
+    "raw": {
+     "face": null,
+     "hands": {
+      "finger_err": 0.09070176634853155
+     }
+    }
+   },
+   "delay_ms_p95": 32.8673802447156,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.372536757685965,
+      "jitter": 0.1862683788429825,
+      "foot_slide": 0.372536757685965,
+      "floor": 0.011637442817085399,
+      "hand_head": 0.055815369982691106,
+      "levitate": 0.0012052929853110282,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 6.023160841745005,
+      "jitter": 0.12376918564514855,
+      "foot_slide": 0.26198905408297585,
+      "floor": 0.00020825583117170489,
+      "levitate": 6.470733211926683e-06,
+      "hand_head": 0.0005993005396771231,
+      "jump_height": 0.09090177218119304,
+      "fid_body": 10.324689079657025,
+      "fid_motion": 0.2466912229348842,
+      "fid_face": 0.012439327169796765,
+      "fid_hand": 0.18617266357607723
+     }
+    },
+    "offline": {
+     "cost": 1.3862253109120073,
+     "terms": {
+      "pops": 0.7024514177911296,
+      "jitter": 0.2776613416501627,
+      "foot_slide": 0.3436855302117538,
+      "floor": 0.005945704885610025,
+      "hand_head": 0.05648131637335113,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.357209149370313,
+      "jitter": 0.18449679089197007,
+      "foot_slide": 0.24169922861165127,
+      "floor": 0.00010640032628443855,
+      "levitate": 0.0,
+      "hand_head": 0.0006064509362693583,
+      "jump_height": 0.1240690549214681,
+      "fid_body": 4.711914973310348,
+      "fid_motion": 0.12630373065886868,
+      "fid_face": 0.005689904576288309,
+      "fid_hand": 0.1824620718916662
+     }
+    },
+    "live": {
+     "cost": 1.7499309832780887,
+     "terms": {
+      "pops": 0.7060881750271848,
+      "jitter": 0.300267505837776,
+      "foot_slide": 0.6946745763286135,
+      "floor": 0.005874317924347041,
+      "hand_head": 0.04302640816016722,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 11.416008108998358,
+      "jitter": 0.19951784035533596,
+      "foot_slide": 0.48853470534910937,
+      "floor": 0.00010512283335181437,
+      "levitate": 0.0,
+      "hand_head": 0.00046198295628520965,
+      "jump_height": 0.25264761845270794,
+      "fid_body": 3.427648278824761,
+      "fid_motion": 0.08841747723773763,
+      "fid_face": 0.005603784331454779,
+      "fid_hand": 0.04750587222694042
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "excited",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 162,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 27.138252997247037,
+    "p95": 37.86922640319968,
+    "max": 56.49262899532914
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 22.424672762465278,
+     "body_deg_p95": 59.47452453265644,
+     "limb_deg": 18.20045481398947,
+     "limb_depth_wrong": 0.20926243567753003,
+     "depth_wrong": 0.1352253756260434,
+     "root_cm": 8.077095843435984,
+     "head_deg": 2.4823786692490883,
+     "face": 0.013765587471425533,
+     "hand_curl": 0.19535469522825158
+    },
+    "live": {
+     "body_deg": 22.90590582208886,
+     "body_deg_p95": 67.05405135955246,
+     "limb_deg": 19.0017948869875,
+     "limb_depth_wrong": 0.2367066895368782,
+     "depth_wrong": 0.14357262103505844,
+     "root_cm": 7.384162247120667,
+     "head_deg": 2.5704172623344017,
+     "face": 0.023432845249772072,
+     "hand_curl": 0.18305852191756786
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 12.55150540263453,
+     "fid_motion": 0.40603328978236974,
+     "fid_face": 0.034317303778139095,
+     "fid_hand": 0.08950617517056964
+    },
+    "offline": {
+     "fid_body": 7.615255562324622,
+     "fid_motion": 0.2720341236715872,
+     "fid_face": 0.023059668062008064,
+     "fid_hand": 0.05315910378238129
+    },
+    "live": {
+     "fid_body": 7.019883415738175,
+     "fid_motion": 0.24338993219787064,
+     "fid_face": 0.017551816745343504,
+     "fid_hand": 0.010667635789100306
+    }
+   },
+   "sk": {
+    "cost": 1.349607360489598,
+    "terms": {
+     "pops": 0.8370455059426684,
+     "jitter": 0.5125618545469296,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.0
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 7.222873241618042,
+     "p95": 19.601069582679045
+    },
+    "dev_self": 2.730373806607527e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": {
+      "face": 0.3896214175170671,
+      "blink_f1": 0.0,
+      "blink_recall": 0.0,
+      "blink_precision": 0.0,
+      "blinks_true": 2,
+      "blinks_avatar": 4,
+      "blinks_false": 0,
+      "expr_r": 0.7792428350341342,
+      "r": {
+       "jaw": 0.7451247790217771,
+       "smile": 0.8539713540630113,
+       "brow": 0.738632372017614
+      },
+      "face_s": 15.849166666666715
+     },
+     "hands": {
+      "finger_err": 0.18490693344116926,
+      "finger_p90": 0.3814495922982628,
+      "tracked": 0.9309090909090909,
+      "finger_jit": 0.022450561979362384,
+      "hand_frames": 550,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.021349539013593904
+     }
+    },
+    "offline": {
+     "face": {
+      "face": 0.3878769787177982,
+      "blink_f1": 0.0,
+      "blink_recall": 0.0,
+      "blink_precision": 0.0,
+      "blinks_true": 2,
+      "blinks_avatar": 4,
+      "blinks_false": 0,
+      "expr_r": 0.7757539574355964,
+      "r": {
+       "jaw": 0.7306087079746295,
+       "smile": 0.8600381017341765,
+       "brow": 0.736615062597983
+      },
+      "face_s": 15.115099999999979
+     },
+     "hands": {
+      "finger_err": 0.22486531193336326,
+      "finger_p90": 0.5237132615118386,
+      "tracked": 0.7988165680473372,
+      "finger_jit": 0.01147625756151473,
+      "hand_frames": 169,
+      "spin_seen": 0.007575757575757576,
+      "spin_hidden": 0.020202020202020204,
+      "wrist_pops": 0.15873254975468395
+     }
+    },
+    "live": {
+     "face": {
+      "face": 0.7212103120511315,
+      "blink_f1": 0.6666666666666666,
+      "blink_recall": 0.5,
+      "blink_precision": 1.0,
+      "blinks_true": 2,
+      "blinks_avatar": 15,
+      "blinks_false": 0,
+      "expr_r": 0.7757539574355964,
+      "r": {
+       "jaw": 0.7306087079746295,
+       "smile": 0.8600381017341765,
+       "brow": 0.736615062597983
+      },
+      "face_s": 15.115099999999979
+     },
+     "hands": {
+      "finger_err": 0.16832469607905118,
+      "finger_p90": 0.40411243855936885,
+      "tracked": 0.9822485207100592,
+      "finger_jit": 0.018248255534694842,
+      "hand_frames": 169,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.5683984778900786
+     }
+    },
+    "raw": {
+     "face": {
+      "face": 0.7212103120511315,
+      "blink_f1": 0.6666666666666666,
+      "blink_recall": 0.5,
+      "blink_precision": 1.0,
+      "blinks_true": 2,
+      "blinks_avatar": 17,
+      "blinks_false": 0,
+      "expr_r": 0.7757539574355964,
+      "r": {
+       "jaw": 0.7306087079746295,
+       "smile": 0.8600381017341765,
+       "brow": 0.736615062597983
+      },
+      "face_s": 15.115099999999979
+     },
+     "hands": {
+      "finger_err": 0.10645772272877879
+     }
+    }
+   },
+   "delay_ms_p95": 37.86922640319968,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.2737155311061877,
+      "jitter": 0.13685776555309384,
+      "foot_slide": 0.2737155311061877,
+      "floor": 0.0,
+      "hand_head": 0.04199564112834315,
+      "levitate": 0.2737155311061877,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 2.9168449386088326,
+      "jitter": 0.060168540696388856,
+      "foot_slide": 0.17344964206563274,
+      "floor": 0.0,
+      "levitate": 0.006036687413461848,
+      "hand_head": 0.0006137122136785286,
+      "jump_height": 0.10126580794652303,
+      "fid_body": 12.55150540263453,
+      "fid_motion": 0.40603328978236974,
+      "fid_face": 0.034317303778139095,
+      "fid_hand": 0.08950617517056964
+     }
+    },
+    "offline": {
+     "cost": 1.3944068161085545,
+     "terms": {
+      "pops": 0.6819836751800824,
+      "jitter": 0.30445267485208727,
+      "foot_slide": 0.3464865077416352,
+      "floor": 0.0,
+      "hand_head": 0.04158603868250605,
+      "levitate": 0.019897919652243697,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 7.267547526892618,
+      "jitter": 0.1338504474549208,
+      "foot_slide": 0.21956357575136196,
+      "floor": 0.0,
+      "levitate": 0.00043884072136255646,
+      "hand_head": 0.0006077264014130465,
+      "jump_height": 0.12983166178067526,
+      "fid_body": 7.615255562324622,
+      "fid_motion": 0.2720341236715872,
+      "fid_face": 0.023059668062008064,
+      "fid_hand": 0.05315910378238129
+     }
+    },
+    "live": {
+     "cost": 1.6719077162615983,
+     "terms": {
+      "pops": 0.9373124612047307,
+      "jitter": 0.3804743232146037,
+      "foot_slide": 0.30874778876865416,
+      "floor": 0.0,
+      "hand_head": 0.030658070782718833,
+      "levitate": 0.014715072290890823,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 9.988454426794494,
+      "jitter": 0.16727282304918048,
+      "foot_slide": 0.19564908587413377,
+      "floor": 0.0,
+      "levitate": 0.0003245350796412798,
+      "hand_head": 0.0004480282234452391,
+      "jump_height": 0.13913828134536743,
+      "fid_body": 7.019883415738175,
+      "fid_motion": 0.24338993219787064,
+      "fid_face": 0.017551816745343504,
+      "fid_hand": 0.010667635789100306
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "winner",
+   "fps": 10.0,
+   "src_fps": 29.97002997002997,
+   "frames": 72,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.85875999869313,
+    "p95": 24.313424253341513,
+    "max": 26.809937997313682
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 21.427993507337508,
+     "body_deg_p95": 52.8978783597001,
+     "limb_deg": 17.34355091347123,
+     "limb_depth_wrong": 0.20574162679425836,
+     "depth_wrong": 0.10404624277456648,
+     "root_cm": 19.554376640704362,
+     "head_deg": 1.4810035296925927,
+     "face": 0.00909374002367258,
+     "hand_curl": 0.24799641495568223
+    },
+    "live": {
+     "body_deg": 21.302071844449696,
+     "body_deg_p95": 49.8204937438271,
+     "limb_deg": 17.540818984011807,
+     "limb_depth_wrong": 0.215311004784689,
+     "depth_wrong": 0.09971098265895954,
+     "root_cm": 26.01016792291828,
+     "head_deg": 1.8905736464208516,
+     "face": 0.013601083308458328,
+     "hand_curl": 0.23299116763012512
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 7.795716500502597,
+     "fid_motion": 0.2715614267289508,
+     "fid_face": 0.013593235474886207,
+     "fid_hand": 0.09659950101649611
+    },
+    "offline": {
+     "fid_body": 4.296348271744445,
+     "fid_motion": 0.1597879807723106,
+     "fid_face": 0.006815302231574679,
+     "fid_hand": 0.09177157656402374
+    },
+    "live": {
+     "fid_body": 3.782551982225481,
+     "fid_motion": 0.1412016526330565,
+     "fid_face": 0.006171052794297128,
+     "fid_hand": 0.011269435539706182
+    }
+   },
+   "sk": {
+    "cost": 1.7297003169645997,
+    "terms": {
+     "pops": 0.7654126509707554,
+     "jitter": 0.5110308887010789,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.45325677729276537
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 7.127963958382141,
+     "p95": 20.35051064198179
+    },
+    "dev_self": 2.691384944288695e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": {
+      "face": 0.3290910992234853,
+      "blink_f1": 0.0,
+      "blink_recall": 0.0,
+      "blink_precision": 0.0,
+      "blinks_true": 2,
+      "blinks_avatar": 2,
+      "blinks_false": 1,
+      "expr_r": 0.6581821984469706,
+      "r": {
+       "jaw": 0.43836471802466165,
+       "smile": 0.8779712772741808,
+       "brow": 0.6582106000420691
+      },
+      "face_s": 7.173833333333355
+     },
+     "hands": {
+      "finger_err": 0.16632809523610328,
+      "finger_p90": 0.3138590542150467,
+      "tracked": 0.9421052631578948,
+      "finger_jit": 0.025998328867781483,
+      "hand_frames": 190,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.01398805695013063
+     }
+    },
+    "offline": {
+     "face": {
+      "face": 0.31972976741014203,
+      "blink_f1": 0.0,
+      "blink_recall": 0.0,
+      "blink_precision": 0.0,
+      "blinks_true": 2,
+      "blinks_avatar": 1,
+      "blinks_false": 1,
+      "expr_r": 0.6394595348202841,
+      "r": {
+       "jaw": 0.39891395927439366,
+       "smile": 0.8906238560723426,
+       "brow": 0.6288407891141159
+      },
+      "face_s": 6.306300000000005
+     },
+     "hands": {
+      "finger_err": 0.17115188964953246,
+      "finger_p90": 0.34247613279800027,
+      "tracked": 0.7678571428571429,
+      "finger_jit": 0.010684539925934126,
+      "hand_frames": 56,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.010820271031421906
+     }
+    },
+    "live": {
+     "face": {
+      "face": 0.819729767410142,
+      "blink_f1": 1.0,
+      "blink_recall": 1.0,
+      "blink_precision": 1.0,
+      "blinks_true": 2,
+      "blinks_avatar": 2,
+      "blinks_false": 0,
+      "expr_r": 0.6394595348202841,
+      "r": {
+       "jaw": 0.39891395927439366,
+       "smile": 0.8906238560723426,
+       "brow": 0.6288407891141159
+      },
+      "face_s": 6.306300000000005
+     },
+     "hands": {
+      "finger_err": 0.1236758286063182,
+      "finger_p90": 0.21226801465011985,
+      "tracked": 0.9642857142857143,
+      "finger_jit": 0.013729338751377926,
+      "hand_frames": 56,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.4535372069352999
+     }
+    },
+    "raw": {
+     "face": {
+      "face": 0.819729767410142,
+      "blink_f1": 1.0,
+      "blink_recall": 1.0,
+      "blink_precision": 1.0,
+      "blinks_true": 2,
+      "blinks_avatar": 2,
+      "blinks_false": 0,
+      "expr_r": 0.6394595348202841,
+      "r": {
+       "jaw": 0.39891395927439366,
+       "smile": 0.8906238560723426,
+       "brow": 0.6288407891141159
+      },
+      "face_s": 6.306300000000005
+     },
+     "hands": {
+      "finger_err": 0.09458501087857371
+     }
+    }
+   },
+   "delay_ms_p95": 24.313424253341513,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.3989651047853687,
+      "jitter": 0.19948255239268434,
+      "foot_slide": 0.3989651047853687,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0025872380365782673,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 1.065646480499626,
+      "jitter": 0.058756687087348436,
+      "foot_slide": 0.0854854722445,
+      "floor": 0.0,
+      "levitate": 1.2969746003075251e-05,
+      "hand_head": 0.0,
+      "jump_height": 0.24522405862808228,
+      "fid_body": 7.795716500502597,
+      "fid_motion": 0.2715614267289508,
+      "fid_face": 0.013593235474886207,
+      "fid_hand": 0.09659950101649611
+     }
+    },
+    "offline": {
+     "cost": 3.0071107543025435,
+     "terms": {
+      "pops": 1.0321279657398061,
+      "jitter": 0.45027827475969423,
+      "foot_slide": 1.1166267163185843,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.4080777974844588,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 2.7568414403248815,
+      "jitter": 0.13262743721168024,
+      "foot_slide": 0.23925742131425667,
+      "floor": 0.0,
+      "levitate": 0.002045681652805162,
+      "hand_head": 0.0,
+      "jump_height": 0.2624295949935913,
+      "fid_body": 4.296348271744445,
+      "fid_motion": 0.1597879807723106,
+      "fid_face": 0.006815302231574679,
+      "fid_hand": 0.09177157656402374
+     }
+    },
+    "live": {
+     "cost": 3.9286850881803206,
+     "terms": {
+      "pops": 1.6285304188182925,
+      "jitter": 0.5785521109251408,
+      "foot_slide": 1.7076287765375653,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.013973781899321986,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 4.349848366146981,
+      "jitter": 0.1704099177477742,
+      "foot_slide": 0.3658902761913051,
+      "floor": 0.0,
+      "levitate": 7.005014589854651e-05,
+      "hand_head": 0.0,
+      "jump_height": 0.44875362515449524,
+      "fid_body": 3.782551982225481,
+      "fid_motion": 0.1412016526330565,
+      "fid_face": 0.006171052794297128,
+      "fid_hand": 0.011269435539706182
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  },
+  {
+   "clip": "phone",
+   "fps": 10.0,
+   "src_fps": 25.0,
+   "frames": 145,
+   "warmup_s": 0.9,
+   "lag_s": 0.0,
+   "compute_ms": {
+    "p50": 18.875770998420194,
+    "p95": 26.832296799693722,
+    "max": 66.8334829970263
+   },
+   "vs_ref": {
+    "offline": {
+     "body_deg": 18.913884044804423,
+     "body_deg_p95": 39.83363362866205,
+     "limb_deg": 18.788052766673157,
+     "limb_depth_wrong": 0.1356255969436485,
+     "depth_wrong": 0.10710854947166186,
+     "root_cm": 1.135851782736852,
+     "head_deg": 0.10767017157618597,
+     "face": 0.005141435191035271,
+     "hand_curl": 0.084455495792586
+    },
+    "live": {
+     "body_deg": 19.839857427755437,
+     "body_deg_p95": 42.84197467331338,
+     "limb_deg": 20.76567349909062,
+     "limb_depth_wrong": 0.16427889207258833,
+     "depth_wrong": 0.1239193083573487,
+     "root_cm": 12.956015701557357,
+     "head_deg": 0.1081838452704883,
+     "face": 0.009335536509752274,
+     "hand_curl": 0.0747912237870943
+    }
+   },
+   "fidelity": {
+    "ref": {
+     "fid_body": 6.58628719920615,
+     "fid_motion": 0.3655915264523064,
+     "fid_face": 0.00868725807311561,
+     "fid_hand": 0.05493471267538559
+    },
+    "offline": {
+     "fid_body": 3.273505271732052,
+     "fid_motion": 0.20813412367670625,
+     "fid_face": 0.00689277369679888,
+     "fid_hand": 0.05934352579848748
+    },
+    "live": {
+     "fid_body": 3.1339354677622753,
+     "fid_motion": 0.184683846319326,
+     "fid_face": 0.007177743220201241,
+     "fid_hand": 0.011948832249710613
+    }
+   },
+   "sk": {
+    "cost": 2.665404997064656,
+    "terms": {
+     "pops": 1.334262884544218,
+     "jitter": 1.331142112520438,
+     "fid_body": 0.0,
+     "fid_face": 0.0,
+     "fid_hand": 0.0,
+     "fid_motion": 0.0,
+     "jump_height": 0.0
+    },
+    "self_check": 1.0,
+    "dev": {
+     "mean": 4.310850544775162,
+     "p95": 14.09165112575288
+    },
+    "dev_self": 3.007624292626807e-07,
+    "skipped": 0
+   },
+   "fine": {
+    "ref": {
+     "face": {
+      "face": 0.5155284204602517,
+      "blink_f1": 0.5517241379310345,
+      "blink_recall": 0.38095238095238093,
+      "blink_precision": 1.0,
+      "blinks_true": 21,
+      "blinks_avatar": 7,
+      "blinks_false": 0,
+      "expr_r": 0.479332702989469,
+      "r": {
+       "jaw": 0.9018767946341729,
+       "smile": 0.15894126021406116,
+       "brow": 0.37718005412017297
+      },
+      "face_s": 14.520000000000014
+     },
+     "hands": {
+      "finger_err": 0.11110556113511905,
+      "finger_p90": 0.19580950825106588,
+      "tracked": 0.9969183359013868,
+      "finger_jit": 0.01813881863845081,
+      "hand_frames": 649,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.007550429146437698
+     }
+    },
+    "offline": {
+     "face": {
+      "face": 0.48975431600899644,
+      "blink_f1": 0.5,
+      "blink_recall": 0.3333333333333333,
+      "blink_precision": 1.0,
+      "blinks_true": 21,
+      "blinks_avatar": 6,
+      "blinks_false": 0,
+      "expr_r": 0.47950863201799293,
+      "r": {
+       "jaw": 0.9118486117997299,
+       "smile": 0.17117387059008862,
+       "brow": 0.3555034136641604
+      },
+      "face_s": 16.319999999999894
+     },
+     "hands": {
+      "finger_err": 0.199780854322726,
+      "finger_p90": 0.38262464390740203,
+      "tracked": 0.592741935483871,
+      "finger_jit": 0.00885017920211216,
+      "hand_frames": 248,
+      "spin_seen": 0.056768558951965066,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.1396849089873076
+     }
+    },
+    "live": {
+     "face": {
+      "face": 0.7025418667532455,
+      "blink_f1": 0.925575101488498,
+      "blink_recall": 0.9047619047619048,
+      "blink_precision": 0.9473684210526315,
+      "blinks_true": 21,
+      "blinks_avatar": 19,
+      "blinks_false": 1,
+      "expr_r": 0.47950863201799293,
+      "r": {
+       "jaw": 0.9118486117997299,
+       "smile": 0.17117387059008862,
+       "brow": 0.3555034136641604
+      },
+      "face_s": 16.319999999999894
+     },
+     "hands": {
+      "finger_err": 0.11235781484711613,
+      "finger_p90": 0.23582813875472505,
+      "tracked": 0.9798387096774194,
+      "finger_jit": 0.019326031916204512,
+      "hand_frames": 248,
+      "spin_seen": 0.0,
+      "spin_hidden": 0.0,
+      "wrist_pops": 0.1698805321684864
+     }
+    },
+    "raw": {
+     "face": {
+      "face": 0.6871227370616281,
+      "blink_f1": 0.8947368421052632,
+      "blink_recall": 0.8095238095238095,
+      "blink_precision": 1.0,
+      "blinks_true": 21,
+      "blinks_avatar": 16,
+      "blinks_false": 0,
+      "expr_r": 0.47950863201799293,
+      "r": {
+       "jaw": 0.9118486117997299,
+       "smile": 0.17117387059008862,
+       "brow": 0.3555034136641604
+      },
+      "face_s": 16.319999999999894
+     },
+     "hands": {
+      "finger_err": 0.09888940989706732
+     }
+    }
+   },
+   "delay_ms_p95": 26.832296799693722,
+   "realtime": true,
+   "judge": {
+    "ref": {
+     "cost": 1.0,
+     "terms": {
+      "pops": 0.34329668058908575,
+      "jitter": 0.21890110647030472,
+      "foot_slide": 0.43780221294060945,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.0,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 0.7841364672034128,
+      "jitter": 0.022676216724152765,
+      "foot_slide": 0.026852385870250142,
+      "floor": 0.0,
+      "levitate": 0.0,
+      "hand_head": 0.0,
+      "jump_height": 0.010795563459396362,
+      "fid_body": 6.58628719920615,
+      "fid_motion": 0.3655915264523064,
+      "fid_face": 0.00868725807311561,
+      "fid_hand": 0.05493471267538559
+     }
+    },
+    "offline": {
+     "cost": 4.878946342777866,
+     "terms": {
+      "pops": 1.1469837855577645,
+      "jitter": 0.7498965750655102,
+      "foot_slide": 2.060409795163799,
+      "floor": 0.0,
+      "hand_head": 0.0,
+      "levitate": 0.6238610164838311,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.29779517050695997
+     },
+     "metrics": {
+      "pops": 2.619867491883509,
+      "jitter": 0.0776826464291637,
+      "foot_slide": 0.12637423301029962,
+      "floor": 0.0,
+      "levitate": 0.002849967396434616,
+      "hand_head": 0.0,
+      "jump_height": 0.005435153841972351,
+      "fid_body": 3.273505271732052,
+      "fid_motion": 0.20813412367670625,
+      "fid_face": 0.00689277369679888,
+      "fid_hand": 0.05934352579848748
+     }
+    },
+    "live": {
+     "cost": 7.789160078721617,
+     "terms": {
+      "pops": 3.2433518660238114,
+      "jitter": 2.4970808055611227,
+      "foot_slide": 1.321703698090427,
+      "floor": 0.005232175634193241,
+      "hand_head": 0.0,
+      "levitate": 0.7217915334120615,
+      "fid_body": 0.0,
+      "fid_face": 0.0,
+      "fid_hand": 0.0,
+      "fid_motion": 0.0,
+      "jump_height": 0.0
+     },
+     "metrics": {
+      "pops": 7.408258273157226,
+      "jitter": 0.2586754650886492,
+      "foot_slide": 0.08106605370694027,
+      "floor": 7.967335445915951e-05,
+      "levitate": 0.003297340726370321,
+      "hand_head": 0.0,
+      "jump_height": 0.21658955514431,
+      "fid_body": 3.1339354677622753,
+      "fid_motion": 0.184683846319326,
+      "fid_face": 0.007177743220201241,
+      "fid_hand": 0.011948832249710613
+     }
+    }
+   },
+   "causal_retarget_s": 3.0
+  }
+ ]
+}
