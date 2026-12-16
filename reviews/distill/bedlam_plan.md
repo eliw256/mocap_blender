@@ -121,3 +121,53 @@ the full-size decision.
 - Non-commercial is fine for this project? (§1)
 - Disk for the full set: external drive, or delete `out/hmr_trt/` and stay with subsets?
 - BEDLAM 2.0 account now (for the temporal head later), or after the single-frame student works?
+
+## Update (Dec 16, evening): Eli has BEDLAM v1 ground truth + MP4s; checked here
+
+**What arrived** (`be_imagedata_download/`, from the site's `be_download.sh`):
+- BEDLAM v1: 30 scenes; MP4 30 fps 1280×720 (about 20 GB in all); ground truth (CSV, about 100 MB).
+- PNG/depth skipped (2.2 TB and 3.8 TB).
+- SMPL-X 1.1 is downloading.
+
+**What the "gt" download is:**
+- `be_seq.csv`: per sequence, which bodies, their place and yaw, and `start_frame`.
+- `ground_truth/camera/seq_*_camera.csv`: per frame, camera position, rotation, focal length (mm) and sensor size.
+- It holds **no body poses**. Those are in a separate download that BEDLAM's processing needs
+  (`data_processing/download_utils.sh`): **`bedlam_labels/neutral_ground_truth.zip`**, one SMPL-X
+  neutral `motion_seq.npz` per body (poses, trans, betas, motion_info). **Eli has to download
+  this one** (BEDLAM login). Size not known.
+
+**Frame alignment, checked:**
+- MP4 frame count = camera CSV rows on 3 sequences (128/128, 156/156, 117/117).
+- BEDLAM's `df_full_body.py` maps image *i* → camera row *i* → motion frame `start_frame + i`.
+  MP4 frame *i* is image *i*.
+- Close-up scenes are rendered portrait and stored rotated: rotate 90° clockwise, with the sensor
+  as 20.25×36 mm.
+
+**This changes §2: v1's MP4s are full 30 fps sequences.** So v1 can train both the single-frame
+student and the temporal head; BEDLAM 2.0 becomes optional.
+
+**Decode on the fly, not pre-extracted crops:**
+- Each MP4 has one keyframe, at frame 0 (IBBBP…), so random single-frame access decodes from the
+  start every time. Decoding a whole clip is cheap: 156 frames in 0.26 s on one CPU core (about
+  600 frames/s). NVDEC is slower (0.49 s), because the clips are too short.
+- So the loader decodes whole clips in its worker processes and samples many crops from each clip
+  (every body, several frames). Training on the 2070 needs about 100–200 crops/s; 4 workers give
+  thousands.
+- Labels are precomputed once per scene: SMPL-X → the 33+42 points in camera space, plus 2D, about
+  1 KB per body-frame. They go in small npz files next to the videos.
+- Pre-extracting 384 px crops of every body-frame would be about 40 GB and adds nothing for the
+  smoke test.
+- **Caveat:** the MP4s are 1 Mbit/s H.264, so they carry compression artefacts the PNGs don't.
+  Webcam input is compressed too, but the student trains on these artefacts.
+
+**D1, with MP4s:**
+1. Index: scene → sequence → bodies (`start_frame`, place, yaw) → per-frame camera, with the
+   close-up rotation.
+2. Labels: SMPL-X neutral from `motion_seq.npz` at `start_frame + i`, placed with the body's
+   place/yaw and the camera, giving camera-space joints and their 2D projection. Same maths as
+   `df_full_body.py`.
+3. Check the labels by eye on decoded frames, for one static scene and one close-up.
+4. Clip-level loader, the overfit test, and throughput against a training step.
+
+**Blocked on:** `neutral_ground_truth.zip` (Eli) and the SMPL-X zip finishing.
