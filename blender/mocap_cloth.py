@@ -729,6 +729,87 @@ def live_tick(arm):
     return layer.ms
 
 
+# ============================================================================ NeDO training data
+YUP = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]], float)   # Blender -> NeDO axes
+
+
+def training_specs():
+    """A spread of garments for training: every kind the reader can output, at
+    several lengths. Each garment becomes its own training item."""
+    tops = [("tank", 0.0, 1.0), ("tshirt", 0.25, 1.0), ("tshirt", 0.45, 1.0), ("longsleeve", 0.85, 1.0),
+            ("longsleeve", 1.0, 1.0), ("tshirt", 0.3, 0.45)]
+    bottoms = [("shorts", 0.2), ("shorts", 0.38), ("pants", 0.8), ("pants", 1.0),
+               ("skirt", 0.25), ("skirt", 0.45), ("skirt", 0.7)]
+    specs = []
+    for i in range(max(len(tops), len(bottoms))):
+        t, b = tops[i % len(tops)], bottoms[i % len(bottoms)]
+        specs.append({"top": {"kind": t[0], "sleeve": t[1], "hem": t[2], "rgb": [200, 200, 200]},
+                      "bottom": {"kind": b[0], "length": b[1], "rgb": [60, 60, 70]}, "dress": False})
+    specs.append({"top": {"kind": "tank", "sleeve": 0.0, "hem": 1.0, "rgb": [200, 60, 60]},
+                  "bottom": {"kind": "skirt", "length": 0.55, "rgb": [200, 60, 60]}, "dress": True})
+    return specs
+
+
+def export_nedo_training(out_dir, prof, takes, log=print):
+    """Everything NeDO's trainer needs, for this avatar: the body (rest, skin
+    weights, triangles), every take's motion as per-frame bone matrices (small; the
+    trainer skins on the GPU), and a set of garments with skin weights and pins."""
+    bpy = _bpy()
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, here)
+    import vrc_mocap as vm
+    arm = bpy.data.objects[prof["armature"]]
+    body = bpy.data.objects[prof.get("body_mesh") or prof.get("face_mesh") or "Body"]
+    os.makedirs(os.path.join(out_dir, "motions"), exist_ok=True)
+    os.makedirs(os.path.join(out_dir, "garments"), exist_ok=True)
+    for pb in arm.pose.bones:
+        pb.matrix_basis = vm.Matrix.Identity(4)
+    region, wi, ww, bone_names = body_regions(body, arm, prof)
+    co, _ = rest_body(body)
+    tris = []
+    for p in body.data.polygons:
+        vs = list(p.vertices)
+        tris += [[vs[0], vs[k], vs[k + 1]] for k in range(1, len(vs) - 1)]
+    tris = np.array(tris, np.int64)
+    hands = np.isin(region, ["hand_l", "hand_r"])
+    to_y = lambda P: P @ YUP[:3, :3].T
+    np.savez(os.path.join(out_dir, "body.npz"), rest=to_y(co).astype(np.float32), wi=wi, ww=ww.astype(np.float32),
+             triangles=tris, triangles_without_hands=tris[~hands[tris].any(1)], bones=np.array(bone_names))
+    # garments, built at rest
+    seen = set()
+    for spec in training_specs():
+        for g in build_garments(spec, prof, arm, body, log=lambda *a: None):
+            kind = spec["bottom"]["kind"] if g["name"] != "mocap_top" else spec["top"]["kind"]
+            length = spec["bottom"]["length"] if g["name"] != "mocap_top" else (spec["top"]["sleeve"], spec["top"]["hem"])
+            key = f"{g['name']}_{kind}_{length}"
+            if key in seen:
+                continue
+            seen.add(key)
+            name = f"g{len(seen):02d}_{g['name'].replace('mocap_', '')}_{kind}"
+            np.savez(os.path.join(out_dir, "garments", name + ".npz"), rest=to_y(g["rest"]).astype(np.float32),
+                     faces=g["faces"], wi=g["wi"], ww=g["ww"].astype(np.float32), pinned=g["pin"] >= 0.99
+                     if "skirt" in g["name"] else np.zeros(len(g["rest"]), bool))
+    show_covered_parts()
+    for ob in list(bpy.data.objects):
+        if ob.get("mocap_garment"):
+            bpy.data.objects.remove(ob, do_unlink=True)
+    log(f"[nedo-data] {len(seen)} garments")
+    # motions
+    sc = bpy.context.scene
+    Yi = np.linalg.inv(YUP)
+    for take in takes:
+        name = os.path.basename(take).split(".")[0]
+        vm.apply_take(take, prof, 1, log=lambda *a: None)
+        mats = []
+        for f in range(sc.frame_start, sc.frame_end + 1):
+            sc.frame_set(f)
+            mats.append(YUP @ pose_matrices(arm, bone_names) @ Yi)
+        mats = np.array(mats, np.float32)
+        np.savez(os.path.join(out_dir, "motions", name + ".npz"), mats=mats,
+                 fps=float(sc.render.fps / sc.render.fps_base))
+        log(f"[nedo-data] {name}: {len(mats)} frames")
+
+
 # ============================================================================ CLI
 def _cli(argv):
     import argparse
@@ -750,8 +831,15 @@ def _cli(argv):
     b.add_argument("--every", type=int, default=1, help="simulate every Nth frame (3: 10 fps, as live)")
     b.add_argument("--nedo-export", help="also write the body + garment sequence for NeDO here")
     b.add_argument("--fk-check", action="store_true", help="compare live FK skinning with Blender's")
+    nd = sub.add_parser("nedo-data", help="training data for NeDO on this avatar")
+    nd.add_argument("--profile", required=True)
+    nd.add_argument("--out", required=True)
+    nd.add_argument("takes", nargs="+")
     args = ap.parse_args(argv)
     prof = vm.load_profile(args.profile)
+    if args.cmd == "nedo-data":
+        export_nedo_training(args.out, prof, args.takes)
+        return
     spec = json.load(open(args.garment))
     arm = bpy.data.objects[prof["armature"]]
     sc = bpy.context.scene
