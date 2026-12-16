@@ -1871,17 +1871,20 @@ def export_motion(arm, prof, path):
     frames = range(sc.frame_start, sc.frame_end + 1)
     heads = np.zeros((len(frames), len(names), 3), np.float32)
     tails = np.zeros_like(heads)
+    xaxes = np.zeros_like(heads)      # each bone's local X: its roll about head->tail
     hcen = np.zeros((len(frames), 3), np.float32)
     mw = arm.matrix_world
+    m3 = mw.to_3x3()
     for k, f in enumerate(frames):
         sc.frame_set(f)
         for j, (_c, b) in enumerate(names):
             pb = arm.pose.bones[b]
             heads[k, j] = mw @ pb.head
             tails[k, j] = mw @ pb.tail
+            xaxes[k, j] = (m3 @ pb.matrix.to_3x3().col[0]).normalized()
         if hb:
             hcen[k] = mw @ (arm.pose.bones[hb].matrix @ hc_local)
-    np.savez_compressed(path, names=np.array([c for c, _ in names]), heads=heads, tails=tails,
+    np.savez_compressed(path, names=np.array([c for c, _ in names]), heads=heads, tails=tails, xaxes=xaxes,
                         head_center=hcen, head_radius=float(rig.head_radius * mw.to_scale().x))
     print(f"[export] {len(frames)} frames, {len(names)} bones -> {path}")
 

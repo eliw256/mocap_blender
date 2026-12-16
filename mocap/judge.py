@@ -3,6 +3,7 @@
 Appeal is measured on the avatar as Blender evaluates it (after retargeting, IK, foot
 lock and contacts), because that's what a viewer sees:
   pops        sudden changes of a bone's angular velocity (snaps, flips)
+  roll_pops   the same for a bone's roll about its own axis (a forearm spinning in place)
   jitter      high-frequency shake of head, hands and feet
   foot_slide  feet moving sideways while planted on the floor
   floor       feet sinking through the floor
@@ -30,10 +31,10 @@ import numpy as np
 
 from .solve import SEGMENTS
 
-WEIGHTS = {"pops": 1.0, "jitter": 0.5, "foot_slide": 1.0, "floor": 0.3, "hand_head": 0.5, "levitate": 1.0}
+WEIGHTS = {"pops": 1.0, "roll_pops": 1.0, "jitter": 0.5, "foot_slide": 1.0, "floor": 0.3, "hand_head": 0.5, "levitate": 1.0}
 # Absolute floors for normalisation: a baseline that is already near-perfect on a metric
 # shouldn't make tiny absolute changes look huge.
-FLOORS = {"pops": 1.0, "jitter": 0.02, "foot_slide": 0.02, "floor": 0.002, "hand_head": 0.002, "levitate": 0.002,
+FLOORS = {"pops": 1.0, "roll_pops": 1.0, "jitter": 0.02, "foot_slide": 0.02, "floor": 0.002, "hand_head": 0.002, "levitate": 0.002,
           "fid_body": 2.0, "fid_face": 0.01, "fid_hand": 0.01, "fid_motion": 0.05, "jump_height": 0.04}
 FID_TOL = {"fid_body": 0.08, "fid_face": 0.15, "fid_hand": 0.15,    # allowed relative fidelity loss
            "fid_motion": 0.05,   # for motion: relative drop in the share of tracked motion kept
@@ -47,6 +48,22 @@ LIMB_BONES = ["upper_arm_l", "forearm_l", "hand_l", "upper_arm_r", "forearm_r", 
 
 def _unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+
+
+def _roll_rate(d, x):
+    """Signed roll per frame (deg) of axes x about bone directions d, both (n, b, 3):
+    last frame's x is carried along the shortest turn from d[t-1] to d[t] first, so a
+    change of direction alone counts as no roll."""
+    a0, a1 = d[:-1], d[1:]
+    c = np.cross(a0, a1)
+    s = np.linalg.norm(c, axis=-1, keepdims=True)
+    cs = (a0 * a1).sum(-1, keepdims=True)
+    k = c / np.maximum(s, 1e-12)
+    r0 = x[:-1] - (x[:-1] * a0).sum(-1, keepdims=True) * a0
+    r0 = r0 * cs + np.cross(k, r0) * s + k * (k * r0).sum(-1, keepdims=True) * (1 - cs)   # Rodrigues
+    r1 = x[1:] - (x[1:] * a1).sum(-1, keepdims=True) * a1
+    r0, r1 = _unit(r0), _unit(r1)
+    return np.degrees(np.arctan2((np.cross(r0, r1) * a1).sum(-1), (r0 * r1).sum(-1)))
 
 
 def appeal_metrics(motion, fps, take=None):
@@ -64,6 +81,13 @@ def appeal_metrics(motion, fps, take=None):
     pop = np.maximum(acc - 6.0, 0)        # real motion rarely changes speed >6 deg/frame^2
     m["pops"] = float(pop.sum(1).mean()) * fps / 30
     per_frame[1:-1] += pop.sum(1)
+    # roll_pops: the same on each bone's roll about its own axis, which directions can't
+    # see (a forearm spinning in place). Motions exported before xaxes existed skip it.
+    if "xaxes" in motion:
+        rate = _roll_rate(d, motion["xaxes"][:, idx].astype(np.float64)) / k30            # (n-1, b)
+        rpop = np.maximum(np.abs(np.diff(rate, axis=0)) - 6.0, 0)
+        m["roll_pops"] = float(rpop.sum(1).mean()) * fps / 30
+        per_frame[1:-1] += rpop.sum(1)
 
     # jitter: second difference of extremity positions, m/s^2-ish at 30 fps
     ex = [names.index(b) for b in EXTREMITIES if b in names]
@@ -206,6 +230,8 @@ def clip_cost(metrics, base):
     """Weighted sum of metric ratios vs. the baseline, plus fidelity penalties."""
     terms = {}
     for k, w in WEIGHTS.items():
+        if k == "roll_pops" and not (k in metrics and k in base):
+            continue                    # motions exported before bone roll was recorded
         terms[k] = w * metrics[k] / max(base[k], FLOORS[k])
     for k, tol in FID_TOL.items():
         if k in metrics and k in base:
