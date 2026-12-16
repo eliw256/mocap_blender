@@ -658,6 +658,13 @@ offline stays sequential and unchanged). 10 fps, 4 clips: tracking 178 -> 71 ms/
 frames. In the viewport (`dance`, 35 s): capture->solved 280 -> **181 ms**, 4.3 -> 7.2
 fps processed, dropped frames 57% -> 29% (`--sequential` for the old way).
 
+**Faster solver.** The flip-fixing Viterbis and the MediaPipe/RTMW3D fusion did their
+per-frame work in Python loops; they now compute every frame's candidates and costs as
+arrays (the small Viterbi recursion stays a loop). Output is bit-identical on all 30
+clips (with SAM, without SAM at 30 and 10 fps, and the sparse SAM-anchor path). A 3 s
+live window solve: 54 -> **29 ms**. Viewport on `dance`: capture->solved 181 -> 161 ms,
+7.2 -> 8.6 fps processed, drops 29% -> 19%.
+
 **Live viewport** (`python -m mocap.live`, then open http://localhost:8770): webcam 0 at
 10 fps (or `--video FILE --loop` played as a camera) -> trackers -> the zero-lag causal
 solver, always on the newest frame (frames that arrive while it is busy are dropped and

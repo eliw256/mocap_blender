@@ -163,14 +163,9 @@ def fix_pose_flips(trk, log=print):
     states = [(False, False), (True, False), (False, True), (True, True)]
     valid = ~np.isnan(world[:, 0, 0])
 
-    def cand(f, k):
-        lr, dm = states[k]
-        w = world[f][_PERM] if lr else world[f]
-        q = px[f][_PERM] if lr else px[f]
-        return (w * mirror if dm else w), q
-
-    C = [[cand(f, k) if valid[f] else None for k in range(4)] for f in range(n)]
-    U = np.zeros((n, 4))
+    # every candidate reading of every frame at once: (n, 4, 33, ...)
+    Wc = np.stack([world, world[:, _PERM], world * mirror, world[:, _PERM] * mirror], 1)
+    Qc = np.stack([px, px[:, _PERM], px, px[:, _PERM]], 1)
     sam_v = trk.get("sam_valid")
     # A 'face' found while SAM 3D Body says the nose is BEHIND the ears is the back of
     # the head (aist_PO_basic 151: a dancer walking away; the false face's eye sides
@@ -192,58 +187,55 @@ def fix_pose_flips(trk, log=print):
         st = np.stack(votes)
         cnt = np.isfinite(st).sum(0)
         back_of_head = np.nansum(st, 0) / np.maximum(cnt, 1) > 0.04
-    for f in np.nonzero(valid)[0]:
-        eye_side = 0.0
-        if not np.isnan(face[f, 0, 0]) and not back_of_head[f]:
-            eye_side = np.sign(face[f, 263, 0] - face[f, 33, 0])   # person's left eye outer corner
-        for k in range(4):
-            w, q = C[f][k]
-            tor = np.linalg.norm((q[11, :2] + q[12, :2]) / 2 - (q[23, :2] + q[24, :2]) / 2) + 1e-6
-            cost = 0.02 * sum(states[k])
-            if sam_v is not None and sam_v[f] and k != 0:
-                cost += 1.5      # SAM 3D Body fits a whole body; it rarely flips
-            if eye_side:
-                for a_, b_ in ((L_SH, R_SH), (L_HIP, R_HIP)):
-                    dx = (q[a_, 0] - q[b_, 0]) / tor
-                    cost += 1.5 * max(0.0, -dx * eye_side)
-            if not np.isnan(head_f[f, 0]) and not (sam_v is None and back_of_head[f]):   # false face
-                bb = mp_to_blender(w)
-                lat = (bb[L_SH] - bb[R_SH]) + (bb[L_HIP] - bb[R_HIP])
-                up = (bb[L_SH] + bb[R_SH] - bb[L_HIP] - bb[R_HIP]) / 2
-                fwd = normalize(np.cross(lat, up))
-                dot = float(np.dot(normalize(fwd[[0, 1]]), normalize(head_f[f, [0, 1]])))
-                cost += 1.0 * max(0.0, -dot - 0.2)
-            if anchor_fwd is not None and np.isfinite(anchor_fwd[f, 0]):
-                # SAM 3D Body (an anchor frame) says which way the torso faces
-                cost += 3.0 * max(0.0, -float(np.dot(_torso_fwd(mp_to_blender(w)), anchor_fwd[f])))
-            U[f, k] = cost * per_frame   # tuned at 30 fps: same weight per second at any fps
 
-    # Viterbi over valid frames
+    # unary cost of each reading (vectorised; same terms as one frame at a time)
+    U = np.tile(np.array([0.02 * sum(st_) for st_ in states]), (n, 1))
+    if sam_v is not None:
+        U += np.where(np.asarray(sam_v, bool)[:n, None] & (np.arange(4) != 0)[None], 1.5, 0.0)  # SAM rarely flips
+    with np.errstate(invalid="ignore"):
+        # the face tracker knows which eye is which: the person's left shoulder/hip must be
+        # on the same image side as their left eye (unless that face is the back of a head)
+        eye_side = np.where(~np.isnan(face[:, 0, 0]) & ~back_of_head,
+                            np.sign(face[:, 263, 0] - face[:, 33, 0]), 0.0)
+        tor = np.linalg.norm((Qc[..., 11, :2] + Qc[..., 12, :2]) / 2 - (Qc[..., 23, :2] + Qc[..., 24, :2]) / 2,
+                             axis=-1) + 1e-6
+        for a_, b_ in ((L_SH, R_SH), (L_HIP, R_HIP)):
+            dx = (Qc[..., a_, 0] - Qc[..., b_, 0]) / tor
+            U += np.where(eye_side[:, None] != 0, 1.5 * np.maximum(0.0, -dx * eye_side[:, None]), 0.0)
+        # the head can't face more than ~100 degrees away from the chest
+        BB = mp_to_blender(Wc)
+        hf_ok = ~np.isnan(head_f[:, 0]) & ~((sam_v is None) & back_of_head)
+        fwd = _torso_fwd(BB)
+        dot = (normalize(fwd[..., [0, 1]]) * normalize(head_f[:, None, [0, 1]])).sum(-1)
+        U += np.where(hf_ok[:, None], np.maximum(0.0, -dot - 0.2), 0.0)
+        if anchor_fwd is not None:
+            # SAM 3D Body (an anchor frame) says which way the torso faces
+            ad = (fwd * anchor_fwd[:, None]).sum(-1)
+            U += np.where(np.isfinite(anchor_fwd[:, :1]), 3.0 * np.maximum(0.0, -ad), 0.0)
+    U = np.where(valid[:, None], U * per_frame, 0.0)   # tuned at 30 fps: same weight per second
+
+    # Viterbi over valid frames; transition = how far the body jumps between readings
     idx = np.nonzero(valid)[0]
     if len(idx) == 0:
         return trk
+    W0, W1 = Wc[idx[:-1]][:, :, None, limbs], Wc[idx[1:]][:, None, :, limbs]
+    Q0, Q1 = Qc[idx[:-1]][:, :, None, limbs, :2], Qc[idx[1:]][:, None, :, limbs, :2]
+    tor0 = np.linalg.norm(Qc[idx[:-1], :, 11, :2] - Qc[idx[:-1], :, 23, :2], axis=-1) + 1e-6
+    T_all = (np.linalg.norm(W1 - W0, axis=-1).mean(-1) * 4.0
+             + 0.5 * np.linalg.norm(Q1 - Q0, axis=-1).mean(-1) / tor0[:, :, None])
     D = U[idx[0]].copy()
     back = np.zeros((len(idx), 4), int)
     for t in range(1, len(idx)):
-        f0, f1 = idx[t - 1], idx[t]
-        T = np.zeros((4, 4))
-        for i in range(4):
-            w0, q0 = C[f0][i]
-            tor = np.linalg.norm(q0[11, :2] - q0[23, :2]) + 1e-6
-            for j in range(4):
-                w1, q1 = C[f1][j]
-                T[i, j] = (np.linalg.norm(w1[limbs] - w0[limbs], axis=1).mean() * 4.0
-                           + 0.5 * np.linalg.norm(q1[limbs, :2] - q0[limbs, :2], axis=1).mean() / tor)
-        tot = D[:, None] + T
+        tot = D[:, None] + T_all[t - 1]
         back[t] = tot.argmin(0)
-        D = tot.min(0) + U[f1]
+        D = tot.min(0) + U[idx[t]]
     path = np.zeros(len(idx), int)
     path[-1] = int(D.argmin())
     for t in range(len(idx) - 1, 0, -1):
         path[t - 1] = back[t, path[t]]
     out_w, out_px = world.copy(), px.copy()
-    for t, f in enumerate(idx):
-        out_w[f], out_px[f] = C[f][path[t]]
+    out_w[idx] = Wc[idx, path]
+    out_px[idx] = Qc[idx, path]
     lr_n = int(sum(states[k][0] for k in path))
     dm_n = int(sum(states[k][1] for k in path))
     if lr_n or dm_n:
@@ -382,42 +374,60 @@ def fuse_wholebody(trk, log=print):
     n = len(px)
     # RTMW can swap sides too: align its labels with MediaPipe's (already
     # flip-corrected over the whole clip) wherever swapping fits better.
-    swaps = 0
-    for f in range(n):
-        if np.isnan(rtm[f, 0, 0]) or np.isnan(px[f, 0, 0]):
-            continue
-        cost_keep = cost_swap = 0.0
-        for a, b in _RTM_LR[:6]:
-            ma, mb = _RTM2MP[a], _RTM2MP[b]
-            cost_keep += np.linalg.norm(rtm[f, a, :2] - px[f, ma, :2]) + np.linalg.norm(rtm[f, b, :2] - px[f, mb, :2])
-            cost_swap += np.linalg.norm(rtm[f, b, :2] - px[f, ma, :2]) + np.linalg.norm(rtm[f, a, :2] - px[f, mb, :2])
-        if cost_swap < 0.7 * cost_keep:
-            for a, b in _RTM_LR:
-                rtm[f, [a, b]] = rtm[f, [b, a]]
-            l_hand, r_hand = rtm[f, 91:112].copy(), rtm[f, 112:133].copy()
-            rtm[f, 91:112], rtm[f, 112:133] = r_hand, l_hand
-            swaps += 1
+    keep = np.zeros(n)
+    swap = np.zeros(n)
+    nrm = lambda v: np.sqrt((v * v).sum(-1))
+    for a, b in _RTM_LR[:6]:
+        ma, mb = _RTM2MP[a], _RTM2MP[b]
+        keep = keep + (nrm(rtm[:, a, :2] - px[:, ma, :2]) + nrm(rtm[:, b, :2] - px[:, mb, :2]))
+        swap = swap + (nrm(rtm[:, b, :2] - px[:, ma, :2]) + nrm(rtm[:, a, :2] - px[:, mb, :2]))
+    with np.errstate(invalid="ignore"):
+        sel = ~np.isnan(rtm[:, 0, 0]) & ~np.isnan(px[:, 0, 0]) & (swap < 0.7 * keep)
+    for a, b in _RTM_LR:
+        rtm[sel, a], rtm[sel, b] = rtm[sel, b].copy(), rtm[sel, a].copy()
+    l_hand, r_hand = rtm[sel, 91:112].copy(), rtm[sel, 112:133].copy()
+    rtm[sel, 91:112], rtm[sel, 112:133] = r_hand, l_hand
+    swaps = int(sel.sum())
     z33 = np.full((n, 33), np.nan)
     agree = disagree = 0
-    for ri, mi in _RTM2MP.items():
-        r_ok = ~np.isnan(rtm[:, ri, 0])
-        m_ok = ~np.isnan(px[:, mi, 0])
-        wm = np.where(m_ok, np.minimum(np.nan_to_num(px[:, mi, 3]), np.nan_to_num(px[:, mi, 4])), 0)
-        wr = np.where(r_ok, np.nan_to_num(rtm[:, ri, 3]), 0)
+    # Joint by joint in _RTM2MP order, batched: a batch ends after each torso joint
+    # (11, 12, 23, 24) is updated, because the torso size the later joints are judged by
+    # is measured from the already-fused torso (same results as one joint at a time).
+    items = list(_RTM2MP.items())
+    batches, cur = [], []
+    for ri, mi in items:
+        cur.append((ri, mi))
+        if mi in (L_SH, R_SH, L_HIP, R_HIP):
+            batches.append(cur)
+            cur = []
+    batches.append(cur)
+    for batch in batches:
+        if not batch:
+            continue
+        ris = [ri for ri, _ in batch]
+        mis = [mi for _, mi in batch]
+        R, M = rtm[:, ris], px[:, mis]                       # (n, b, 4) / (n, b, 5)
+        r_ok = ~np.isnan(R[..., 0])
+        m_ok = ~np.isnan(M[..., 0])
+        wm = np.where(m_ok, np.minimum(np.nan_to_num(M[..., 3]), np.nan_to_num(M[..., 4])), 0)
+        wr = np.where(r_ok, np.nan_to_num(R[..., 3]), 0)
         tor = np.linalg.norm(np.nan_to_num((px[:, 11, :2] + px[:, 12, :2]) / 2 - (px[:, 23, :2] + px[:, 24, :2]) / 2), axis=1) + 1
-        d = np.linalg.norm(np.nan_to_num(rtm[:, ri, :2]) - np.nan_to_num(px[:, mi, :2]), axis=1)
-        far = (d > 0.18 * tor) & r_ok & m_ok
+        Rn, Mn = np.nan_to_num(R[..., :2]), np.nan_to_num(M[..., :2])
+        d = np.linalg.norm(Rn - Mn, axis=-1)
+        far = (d > 0.18 * tor[:, None]) & r_ok & m_ok
         both = r_ok & m_ok
-        avg = (wm[:, None] * np.nan_to_num(px[:, mi, :2]) + wr[:, None] * np.nan_to_num(rtm[:, ri, :2])) / np.maximum(wm + wr, 1e-6)[:, None]
-        pick = np.where((wr > wm)[:, None], np.nan_to_num(rtm[:, ri, :2]), np.nan_to_num(px[:, mi, :2]))
-        new = np.where(far[:, None], pick, avg)
-        new = np.where((~m_ok & r_ok)[:, None], rtm[:, ri, :2], new)
+        avg = (wm[..., None] * Mn + wr[..., None] * Rn) / np.maximum(wm + wr, 1e-6)[..., None]
+        pick = np.where((wr > wm)[..., None], Rn, Mn)
+        new = np.where(far[..., None], pick, avg)
+        new = np.where((~m_ok & r_ok)[..., None], R[..., :2], new)
         upd = both | (~m_ok & r_ok)
-        px[upd, mi, :2] = new[upd]
         c = np.maximum(wm, wr)
-        px[upd, mi, 3] = c[upd]
-        px[upd, mi, 4] = np.maximum(np.nan_to_num(px[upd, mi, 4]), wr[upd])
-        z33[:, mi] = np.where(r_ok, rtm[:, ri, 2], np.nan)
+        for j, mi in enumerate(mis):
+            u = upd[:, j]
+            px[u, mi, :2] = new[u, j]
+            px[u, mi, 3] = c[u, j]
+            px[u, mi, 4] = np.maximum(np.nan_to_num(px[u, mi, 4]), wr[u, j])
+            z33[:, mi] = np.where(r_ok[:, j], R[:, j, 2], np.nan)
         agree += int((both & ~far).sum())
         disagree += int(far.sum())
     trk["pose_px"] = px.astype(np.float32)
@@ -682,8 +692,9 @@ def fix_depth_flips(P, log=print, fps=30.0, anchor=None):
             U[:, 1] += np.where(sure & (np.sign(-v[:, 1]) != sa), ANCHOR_W, 0.0)
         D = U[0].copy()
         back = np.zeros((n, 2), int)
+        ANG = np.arccos(np.clip(np.einsum("tik,tjk->tij", d[:-1], d[1:]), -1, 1))   # (n-1, 2, 2)
         for t in range(1, n):
-            ang = np.arccos(np.clip(np.einsum("ik,jk->ij", d[t - 1], d[t]), -1, 1))  # (2,2)
+            ang = ANG[t - 1]
             tot = D[:, None] + ang * 3.0
             back[t] = tot.argmin(0)
             D = tot.min(0) + U[t]
