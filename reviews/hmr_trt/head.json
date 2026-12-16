@@ -1,0 +1,65 @@
+{
+ "cmd": "head",
+ "gpu": "NVIDIA GeForce RTX 2070 SUPER",
+ "vram_gb": 7.6,
+ "torch": "2.15.0+cu132",
+ "note": "HMR 2.0-style single-pass head, TensorRT FP16, random weights",
+ "runs": {
+  "head2_vitb@256": {
+   "p50": 0.32,
+   "p95": 0.71,
+   "n": 50,
+   "params_M": 22.1,
+   "vs_fp32_cosine": 0.999997
+  },
+  "head6_vitb@256": {
+   "p50": 0.76,
+   "p95": 0.99,
+   "n": 50,
+   "params_M": 64.1,
+   "vs_fp32_cosine": 0.999997
+  },
+  "head2_vitb@384": {
+   "p50": 0.41,
+   "p95": 0.56,
+   "n": 50,
+   "params_M": 22.1,
+   "vs_fp32_cosine": 0.999996
+  },
+  "head6_vitb@384": {
+   "p50": 1.05,
+   "p95": 1.32,
+   "n": 50,
+   "params_M": 64.1,
+   "vs_fp32_cosine": 0.999996
+  },
+  "head2_vitl@256": {
+   "p50": 0.31,
+   "p95": 0.46,
+   "n": 50,
+   "params_M": 22.4,
+   "vs_fp32_cosine": 0.999996
+  },
+  "head6_vitl@256": {
+   "p50": 0.77,
+   "p95": 1.11,
+   "n": 50,
+   "params_M": 64.4,
+   "vs_fp32_cosine": 0.999998
+  },
+  "head2_vitl@384": {
+   "p50": 0.42,
+   "p95": 0.44,
+   "n": 50,
+   "params_M": 22.4,
+   "vs_fp32_cosine": 0.999997
+  },
+  "head6_vitl@384": {
+   "p50": 1.06,
+   "p95": 1.32,
+   "n": 50,
+   "params_M": 64.4,
+   "vs_fp32_cosine": 0.999995
+  }
+ }
+}
