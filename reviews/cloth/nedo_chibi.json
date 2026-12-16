@@ -1,0 +1,102 @@
+{
+ "released": {
+  "weights": "/home/eli/Documents/mocap_blender/third_party/nedo_src/nedo/checkpoints/2026-12-05.pt",
+  "g_aist2_KR_sFM_c01_dt300": {
+   "dt": 0.0033333333333333335,
+   "ms_per_10fps_frame": 132.70427367862274,
+   "stretch_p99": 2.8448290824890137,
+   "stretch_max": 26.836755752563477,
+   "body_depth_mm_peak": 169.16629028320312
+  },
+  "g_aist2_KR_sFM_c01_dt100": {
+   "dt": 0.01,
+   "ms_per_10fps_frame": 55.91936854851997,
+   "stretch_p99": 3.9250247478485107,
+   "stretch_max": 29.190244674682617,
+   "body_depth_mm_peak": 240.48971557617188
+  },
+  "g_aist2_KR_sFM_c01_dt30": {
+   "dt": 0.03333333333333333,
+   "ms_per_10fps_frame": 19.721651999978867,
+   "stretch_p99": 5.695385456085205,
+   "stretch_max": 62.24995040893555,
+   "body_depth_mm_peak": 293.4576110839844
+  },
+  "skirt_test_dt300": {
+   "dt": 0.0033333333333333335,
+   "ms_per_10fps_frame": 186.02420849986498,
+   "stretch_p99": 6.3733649253845215,
+   "stretch_max": 93.77050018310547,
+   "body_depth_mm_peak": 282.29022216796875
+  },
+  "skirt_test_dt100": {
+   "dt": 0.01,
+   "ms_per_10fps_frame": 59.13771677417874,
+   "stretch_p99": 6.738459587097168,
+   "stretch_max": 92.20477294921875,
+   "body_depth_mm_peak": 451.4042053222656
+  },
+  "skirt_test_dt30": {
+   "dt": 0.03333333333333333,
+   "ms_per_10fps_frame": 21.71739567860901,
+   "stretch_p99": 8.318609237670898,
+   "stretch_max": 108.4900894165039,
+   "body_depth_mm_peak": 242.56349182128906
+  }
+ },
+ "chibi_finetuned": {
+  "weights": "/home/eli/Documents/mocap_blender/out/nedo_train/weights_500000.pt",
+  "g_aist2_KR_sFM_c01_dt300": {
+   "dt": 0.0033333333333333335,
+   "ms_per_10fps_frame": 110.58577612493536,
+   "stretch_p99": 3.2618110179901123,
+   "stretch_max": 18.8697452545166,
+   "body_depth_mm_peak": 198.3574981689453
+  },
+  "g_aist2_KR_sFM_c01_dt100": {
+   "dt": 0.01,
+   "ms_per_10fps_frame": 51.9606970431019,
+   "stretch_p99": 3.8725802898406982,
+   "stretch_max": 16.779579162597656,
+   "body_depth_mm_peak": 377.41082763671875
+  },
+  "g_aist2_KR_sFM_c01_dt30": {
+   "dt": 0.03333333333333333,
+   "ms_per_10fps_frame": 16.31718246413324,
+   "stretch_p99": 3.3876054286956787,
+   "stretch_max": 15.753856658935547,
+   "body_depth_mm_peak": 390.80731201171875
+  },
+  "skirt_test_dt300": {
+   "dt": 0.0033333333333333335,
+   "ms_per_10fps_frame": 137.42474764278867,
+   "stretch_p99": 4.593494415283203,
+   "stretch_max": 101.44902038574219,
+   "body_depth_mm_peak": 449.1376953125
+  },
+  "skirt_test_dt100": {
+   "dt": 0.01,
+   "ms_per_10fps_frame": 57.280245376312706,
+   "stretch_p99": 4.6084113121032715,
+   "stretch_max": 91.48473358154297,
+   "body_depth_mm_peak": 824.9345092773438
+  },
+  "skirt_test_dt30": {
+   "dt": 0.03333333333333333,
+   "ms_per_10fps_frame": 20.193382071608667,
+   "stretch_p99": 4.665107727050781,
+   "stretch_max": 92.09138488769531,
+   "body_depth_mm_peak": 972.2857055664062
+  }
+ },
+ "ours_live_10fps": {
+  "shirt_pants": {
+   "ms_per_frame": 7,
+   "stretch_p99": 2.16
+  },
+  "top_skirt": {
+   "ms_per_frame": 11,
+   "stretch_p99": 1.68
+  }
+ }
+}
