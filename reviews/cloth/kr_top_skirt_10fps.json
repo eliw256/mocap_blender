@@ -1,0 +1,34 @@
+{
+ "frames": 120,
+ "sim_ms_p50": 16.40871250128839,
+ "sim_ms_p95": 17.579894048503775,
+ "mocap_top": {
+  "stretch_p99": 1.7291686349325623,
+  "stretch_max": 6.519036632374447,
+  "swing_mm": 24.830397895450123,
+  "inside_frac": 0.10534608580274216,
+  "verts": 304
+ },
+ "mocap_top_skin": {
+  "stretch_p99": 2.0936520259408926,
+  "stretch_max": 6.530602824210229,
+  "swing_mm": 0.0,
+  "inside_frac": 0.3250497567448032
+ },
+ "mocap_skirt": {
+  "stretch_p99": 1.8784652635444299,
+  "stretch_max": 15.188442591782712,
+  "swing_mm": 88.24742781326329,
+  "inside_frac": 0.06278511404561823,
+  "verts": 840
+ },
+ "mocap_skirt_skin": {
+  "stretch_p99": 1.0000000710771033,
+  "stretch_max": 1.0000002568006883,
+  "swing_mm": 0.0,
+  "inside_frac": 0.4667466986794718
+ },
+ "fps": 9.990009523642797,
+ "substeps": 7,
+ "iters": 3
+}

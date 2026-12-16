@@ -1,0 +1,1 @@
+{"top": {"kind": "tshirt", "sleeve": 0.292, "hem": 1.0, "rgb": [29, 27, 28]}, "bottom": {"kind": "skirt", "length": 0.45, "rgb": [31, 31, 31]}, "dress": false, "evidence": {"frames": 40, "sleeve_votes": 68, "leg_votes": 76, "between_legs": 0.19, "between_votes": 33, "midriff_clothes": 1.0}, "source": {"track": "aist2_KR_sFM_c01.track.npz", "video": "aist2_KR_sFM_c01.mp4"}}

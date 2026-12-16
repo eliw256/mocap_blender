@@ -1585,6 +1585,9 @@ class MOCAP_Props(bpy.types.PropertyGroup):
     live_url: bpy.props.StringProperty(name="Live server", default="http://127.0.0.1:8770",
                                        description="A running `python -m mocap.live` (its viewport page's address)")
     live_status: bpy.props.StringProperty(name="Live status", default="")
+    garment: bpy.props.StringProperty(name="Clothes", subtype="FILE_PATH",
+                                      description=".garment.json from `python -m mocap.garment`: dress the avatar "
+                                                  "and run the cloth layer live (empty = no clothes)")
 
 
 class MOCAP_OT_apply(bpy.types.Operator):
@@ -1660,6 +1663,7 @@ class MOCAP_PT_panel(bpy.types.Panel):
         col.separator()
         col.label(text="Live")
         col.prop(p, "live_url")
+        col.prop(p, "garment")
         if _LIVE["link"] is None:
             col.operator("mocap.live_start", icon="PLAY")
         else:
@@ -1680,13 +1684,18 @@ class LiveLink:
     and restored by stop(). Each shown frame is reported back (/avatar) so the viewport
     page and agents can see how far behind the avatar is."""
 
-    def __init__(self, url, prof, log=print):
+    def __init__(self, url, prof, log=print, garment=None, fps=10.0):
         self.url, self.prof, self.log = url.rstrip("/"), prof, log
         self.arm = bpy.data.objects.get(prof.get("armature") or "") or find_armature()
         self.rig = Rig(self.arm, prof)
         self.face_obj = bpy.data.objects.get(prof.get("face_mesh") or "")
         attach_accessories(self.arm, prof, lambda *a, **k: None)   # ears/hair/tail follow the rig
         self.last, self.ms, self.error, self.shown = -1, None, None, 0
+        self.cloth, self.cloth_ms = None, None
+        if garment:                            # clothes + cloth layer (blender/mocap_cloth.py)
+            cloth = _cloth_module()
+            cloth.live_start(self.arm, prof, garment, fps=fps, log=log)
+            self.cloth = cloth
         self.saved = []
         for idb in (self.arm, getattr(getattr(self.face_obj, "data", None), "shape_keys", None)):
             ad = getattr(idb, "animation_data", None) if idb is not None else None
@@ -1728,6 +1737,8 @@ class LiveLink:
             kb = self.face_obj.data.shape_keys.key_blocks
             for sk, v in face_curves(take, self.prof, self.face_obj, lambda *a, **k: None).items():
                 kb[sk].value = float(v[-1])
+        if self.cloth is not None:             # after the pose: cloth follows this frame's body
+            self.cloth_ms = self.cloth.live_tick(self.arm)["total"]
         self.ms = (_time.perf_counter() - t0) * 1e3
         self.last = int(take["frame_seq"])
         self.shown += 1
@@ -1742,15 +1753,39 @@ class LiveLink:
             return f"waiting for {self.url} ({self.error[:60]})"
         if self.ms is None:
             return "waiting for the first solved frame"
-        return f"frame {self.last} · retarget {self.ms:.0f} ms · {self.shown} shown"
+        cloth = f" (cloth {self.cloth_ms:.0f})" if self.cloth_ms is not None else ""
+        return f"frame {self.last} · retarget {self.ms:.0f} ms{cloth} · {self.shown} shown"
 
     def stop(self):
+        if self.cloth is not None:
+            self.cloth.live_stop()
         for ad, act in self.saved:
             ad.action = act
         self.saved = []
 
 
 _LIVE = {"link": None}
+
+
+def _cloth_module():
+    """blender/mocap_cloth.py, next to this file (run from the repo) or in the tool
+    folder's blender/ (installed add-on)."""
+    try:
+        import mocap_cloth
+        return mocap_cloth
+    except ImportError:
+        pass
+    cands = [os.path.dirname(os.path.abspath(__file__))]
+    try:
+        cands.append(os.path.join(bpy.path.abspath(bpy.context.scene.vrc_mocap.tool_dir), "blender"))
+    except Exception:
+        pass
+    for d in cands:
+        if os.path.exists(os.path.join(d, "mocap_cloth.py")):
+            sys.path.insert(0, d)
+            import mocap_cloth
+            return mocap_cloth
+    raise RuntimeError("mocap_cloth.py not found: set the Mocap folder")
 
 
 class MOCAP_OT_live(bpy.types.Operator):
@@ -1779,7 +1814,7 @@ class MOCAP_OT_live(bpy.types.Operator):
             return {"CANCELLED"}
         try:
             prof = load_profile(bpy.path.abspath(p.profile)) if p.profile else auto_profile()
-            _LIVE["link"] = LiveLink(p.live_url, prof)
+            _LIVE["link"] = LiveLink(p.live_url, prof, garment=bpy.path.abspath(p.garment) if p.garment else None)
         except Exception as e:
             self.report({"ERROR"}, str(e))
             return {"CANCELLED"}
@@ -1867,6 +1902,7 @@ def _cli(argv):
     lv.add_argument("--url", default="http://127.0.0.1:8770")
     lv.add_argument("--profile")
     lv.add_argument("--seconds", type=float, default=20)
+    lv.add_argument("--garment", help=".garment.json: dress the avatar, cloth layer on")
     lv.add_argument("--render", help="render a still of the avatar at the end (PNG)")
     pr = sub.add_parser("profile")
     pr.add_argument("--out", required=True)
@@ -1878,7 +1914,7 @@ def _cli(argv):
     if args.cmd == "live":
         import time as _time
         prof = load_profile(args.profile) if args.profile else auto_profile()
-        link = LiveLink(args.url, prof)
+        link = LiveLink(args.url, prof, garment=args.garment)
         t_end = _time.time() + args.seconds
         while _time.time() < t_end:
             if link.tick():

@@ -39,7 +39,8 @@ for u in pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_he
          pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task \
          face_landmarker/face_landmarker/float16/latest/face_landmarker.task \
          hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task \
-         holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task; do
+         holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task \
+         image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite; do
   f="mocap/models/$(basename "$u")"
   [[ -s "$f" ]] || curl -sfL "$B/$u" -o "$f"
 done
