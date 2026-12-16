@@ -151,6 +151,8 @@ class IncrementalSolver(LiveSolver):
         self.last_root = None
         self.prev_root_row = None
         self._static_out = {}
+        for k in [k for k in self.__dict__ if k.startswith(("h0_", "h1_"))]:
+            del self.__dict__[k]             # per-hand state (wrist calibration, held reading)
 
     def _ring(self, name, n=None):
         if name not in self.rings:
@@ -542,12 +544,10 @@ class IncrementalSolver(LiveSolver):
             psign = -1.0 if side == 0 else 1.0
 
             def plausible(h):
-                R_ = S.hand_frame(np.nan_to_num(h)[None])[0]
-                lc = (np.nan_to_num(h) - np.nan_to_num(h)[:1]) @ R_
-                pl = np.linalg.norm(lc[9]) + 1e-9
-                reach = np.linalg.norm(lc[[4, 8, 12, 16, 20]], axis=-1).max() / pl
-                return lc[4, 0] / pl > -0.05 and psign * lc[[8, 12, 16, 20], 2].mean() / pl > -0.12 and reach < 3.0
+                return bool(S.hand_plausible(h, side))
             hw = hw_all[side]
+            if S.UNMIRROR_HANDS:
+                hw = S.unmirror_hands(hw, side)[0]
             ok_m = bool(np.isfinite(hw[0, 0])) and plausible(hw)
             self._ring(f"h{side}_mp", self.N).push(np.array([ok_m]))
             any_mp = bool(self.rings[f"h{side}_mp"].arr().any())
@@ -558,6 +558,8 @@ class IncrementalSolver(LiveSolver):
                 sc = float(np.nan_to_num(hr[:, 3]).mean())
                 hw_r = np.stack([hr[:, 0] * mpp, hr[:, 2], -hr[:, 1] * mpp], -1)
                 hw_r = hw_r - hw_r[:1]
+                if S.UNMIRROR_HANDS:
+                    hw_r = S.unmirror_hands(hw_r, side)[0]
                 if sc > 0.55 and np.isfinite(hw_r[0, 0]) and plausible(hw_r):
                     hw, src_rtm = hw_r, True
             cand = ok_m or src_rtm
@@ -589,16 +591,17 @@ class IncrementalSolver(LiveSolver):
                         if okh.sum() < 3:
                             break
                         q_off = average_quat(make_continuous(quat_mul(quat_conj(QP[okh]), QR[okh])))
-                        okh = okh & (np.degrees(quat_angle(quat_mul(QP, np.broadcast_to(q_off, QP.shape)), np.nan_to_num(QR))) < 80)
+                        okh = okh & (np.degrees(quat_angle(quat_mul(QP, np.broadcast_to(q_off, QP.shape)), np.nan_to_num(QR))) < S.HAND_CALIB_DEG)
                     self.__dict__[key] = q_off
                 q_off = self.__dict__[key]
-                cand = float(np.degrees(quat_angle(quat_mul(q_pose[None], q_off[None]), q_raw[None])[0])) < 80
+                exempt = S.HAND_GATE_LIVE == "fills" and not src_rtm  # gate backup fills only (see solve.HAND_GATE)
+                cand = exempt or float(np.degrees(quat_angle(quat_mul(q_pose[None], q_off[None]), q_raw[None])[0])) < S.HAND_CALIB_DEG
             okr.push(np.array([cand]))
             OK = okr.arr()[:, 0]
             if cand and OK.sum() >= 5:
                 qs = make_continuous(fill_gaps(make_continuous(np.where(OK[:, None], np.nan_to_num(QR), np.nan)), OK))
                 ref = normalize(gauss_smooth(qs, 2.0, fps))[-1]
-                cand = float(np.degrees(quat_angle(ref[None], q_raw[None])[0])) < 40
+                cand = (S.HAND_GATE_LIVE == "fills" and not src_rtm) or float(np.degrees(quat_angle(ref[None], q_raw[None])[0])) < S.HAND_SPIKE_DEG
                 if not cand:
                     OK = OK.copy()
                     OK[-1] = False
@@ -644,9 +647,42 @@ class IncrementalSolver(LiveSolver):
             qq.push(q)
             cc = self._ring(f"h{side}_c", self.N)
             cc.push(np.array([confs[side]]))
-            quats[side] = S.adaptive_quat_smooth(qq.arr(), cc.arr()[:, 0], fps, prm.get("hands.sharp_hz"),
-                                                 prm.get("hands.soft_hz"))[-1]
+            q_new = S.adaptive_quat_smooth(qq.arr(), cc.arr()[:, 0], fps, prm.get("hands.sharp_hz"),
+                                           prm.get("hands.soft_hz"))[-1]
+            quats[side] = self._confirm_turn(side, q_new)
         return quats, shapes, confs
+
+    def _confirm_turn(self, side, q_new):
+        """Zero lag leaves the wrist no smoothing to speak of at 10 fps (a 5 Hz Gaussian
+        is a third of a frame wide, and half of it is padding at the newest frame), so a
+        flipped tracker reading spins the avatar's wrist in one frame and back in the next.
+        Modes (solve.CONFIRM_TURNS), measured on the 30 clips (finger error / wrist pops;
+        before this card 0.18 / 1.05):
+          half  (default) a step faster than 900 deg/s goes half way: 0.13 / 0.61
+          off   follow the tracker: 0.09 / 1.36 (closest to the picture, jumpiest)
+          hold  hold a frame, then jump if the reading didn't come back: 0.14 / 2.14
+                (the catch-up is itself a pop)"""
+        from .filters import make_continuous, quat_angle, slerp
+        if S.CONFIRM_TURNS == "off":
+            return q_new
+        prev = self.__dict__.get(f"h{side}_qout")
+        pend = self.__dict__.get(f"h{side}_qpend")
+        out = q_new
+        if prev is not None:
+            q_new = make_continuous(np.stack([prev, q_new]))[1]
+            step = float(np.degrees(quat_angle(prev[None], q_new[None])[0]))
+            if S.CONFIRM_TURNS == "half":
+                if step * self.fps > 900:
+                    out = slerp(prev[None], q_new[None], np.array([0.5]))[0]
+            elif pend is not None and step * self.fps > 450:
+                out, pend = q_new, None                           # it didn't come back: a real turn
+            elif step * self.fps > 900:
+                out, pend = prev, q_new                           # hold one frame
+            else:
+                pend = None
+        self.__dict__[f"h{side}_qout"] = out
+        self.__dict__[f"h{side}_qpend"] = pend
+        return out
 
     # ------------------------------------------------------------------ head, face, contacts
     def _rest(self, body, tw, conf):
@@ -662,7 +698,7 @@ class IncrementalSolver(LiveSolver):
         hq, hs, hc = self._hands(body, tw, lev)
         n, trk, B, TW = hist(self.NT)
         head_q, head_conf = S.solve_head(trk, B, fps, _quiet)
-        face, gaze, face_conf = S.solve_face(trk, fps, log=_quiet)
+        face, gaze, face_conf = S.solve_face(trk, fps, log=_quiet, causal=True)
         r, airborne, contacts, leg_conf, vert = self._root(body, conf, lev)
         vis, _info = visemes_for_take("", face, fps, n, log=_quiet)
         contact_w = S.solve_contacts(trk, B, fps, _quiet)

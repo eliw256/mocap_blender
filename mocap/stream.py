@@ -489,6 +489,14 @@ def run_clip(clip, fps, solver, sam_mode, blender, work, workers, prm=None, base
     res["sk"] = {"cost": c_live, "terms": t_live, "self_check": c_self,
                  "dev": dev(live, off_c), "dev_self": dev(off_c, off_c)["mean"],
                  "skipped": int(getattr(solver, "skipped", 0))}
+    # face + fingers against the full-rate track's landmark geometry and 2D hands (finejudge)
+    from . import finejudge
+    tr = (finejudge.face_truth(trk_full), finejudge.hand_truth(trk_full))
+    shown = idx[keep]
+    res["fine"] = {"ref": finejudge.score(ref_full, trk_full, truth=tr),
+                   "offline": finejudge.score(off_c, trk_full, idx=shown, truth=tr),
+                   "live": finejudge.score(live, trk_full, idx=shown, truth=tr),
+                   "raw": finejudge.score_raw(trk_full, idx=shown, truth=tr)}
     res["delay_ms_p95"] = res["lag_s"] * 1e3 + res["compute_ms"]["p95"]
     res["realtime"] = res["compute_ms"]["p95"] < 1000.0 / fps
     if blender:
@@ -551,9 +559,47 @@ def fmt_report(results, cfg):
             L[-1] += f"{j['live']['cost']:.2f} | {j['offline']['cost']:.2f} | " if j else "– | – | "
             L[-1] += f"{r['vs_ref']['live']['body_deg']:.1f} | {r['vs_ref']['live']['root_cm']:.1f} | {r['compute_ms']['p95']:.0f} |"
         L.append("")
+    L += fmt_fine(results)
     L += ["Tracking cost (MediaPipe/RTMW/SAM 3D Body) is not included: tracks are cached. "
           "Live visemes are visual only (no audio).", ""]
     return "\n".join(L)
+
+
+def fmt_fine(results):
+    """Face + fingers table (mocap/finejudge.py): offline take at full rate, offline and
+    live at the stream rate, and the raw tracker at the stream rate."""
+    from . import finejudge
+    rs = [r for r in results if "fine" in r]
+    if not rs:
+        return []
+    L = []
+    for fps in sorted({r["fps"] for r in rs}):
+        rr = [r for r in rs if r["fps"] == fps]
+        S = {k: finejudge.summarize([r["fine"][k] for r in rr]) for k in ("ref", "offline", "live", "raw")}
+        def cell(k, key, fmt="{:.2f}"):
+            v, n = S[k][key] if isinstance(S[k][key], tuple) else (S[k][key], None)
+            return "–" if v is None or (isinstance(v, float) and not np.isfinite(v)) else fmt.format(v)
+        nf = S["live"]["face"][1]
+        nh = S["live"]["finger_err"][1]
+        L += [f"### Face + fingers @ {fps:g} fps (finejudge; face on {nf} clips with a big enough face, "
+              f"fingers on {nh} clips)", "",
+              "| | offline take (full rate) | offline @ fps | **live** | raw tracker @ fps |", "|---|---|---|---|---|"]
+        rows = [("face", "**face score** (mean of blink F1 and expression r; higher better)"),
+                ("blink_f1", "blink F1"), ("blink_recall", "blinks caught (recall)"),
+                ("blink_precision", "avatar blinks that were real (precision)"),
+                ("expr_r", "expression r (jaw, smile, brow vs. landmark geometry)"),
+                ("finger_err", "**finger error**: solved hand vs. 2D hand keypoints (palm lengths; lower better)"),
+                ("finger_p90", "finger error p90"), ("tracked", "share of seen-hand frames with tracked fingers"),
+                ("finger_jit", "finger jitter (curl change, per 1/30 s)"),
+                ("wrist_pops", "wrist pops (judge's pop formula on the hand direction; lower better)"),
+                ("spin_seen", "wrist turns > 900 deg/s, hand seen (share of frames; tracker backs them)"),
+                ("spin_hidden", "wrist turns > 900 deg/s, hand not seen (share; noise)")]
+        for key, lab in rows:
+            L.append(f"| {lab} | " + " | ".join(cell(k, key) for k in ("ref", "offline", "live", "raw")) + " |")
+        L.append(f"| blinks: true / avatar / false | " + " | ".join(
+            f"{S[k]['blinks_true']} / {S[k]['blinks_avatar']} / {S[k]['blinks_false']}" for k in ("ref", "offline", "live", "raw")) + " |")
+        L.append("")
+    return L
 
 
 def main(argv=None):
