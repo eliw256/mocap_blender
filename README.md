@@ -794,6 +794,30 @@ and dev against L, all lags scored on the same frames, with a table and `lag_swe
 sk_cost from 1.88 to 1.04, and the curve is flat past ~0.4 s. Even one frame is over the
 100 ms live budget, though.
 
+**Why the live avatar jumped on phone.mp4 while the skeleton looked right** (Dec 16):
+- *Whole-body drops.* On a few frames RTMW scores a limb joint above 1 (its range is 0..1),
+  and those frames are wrong as a whole: an ankle at torso height, hips and elbows 60-140 px
+  off. The fusion took them, and grounding dropped the avatar 29 cm for a frame. Such frames
+  are now dropped (`fuse_wholebody`; 0.5% of frames on the 30 clips; face points don't count,
+  since RTMW scores close-up eyes above 1 correctly). Live, a leg joint that was unseen also
+  needs two frames in a row before it counts (half of all leg onsets lasted one frame).
+- *Spinning right arm.* The live depth-flip Viterbi decides at the newest frame, so a
+  one-frame sign flip costs it one transition instead of two; the right forearm's depth
+  sign flipped on 26 of 135 frames. Arm sign switches now cost 3x (`live.flip_switch`;
+  legs stay at 1, `live.flip_switch_legs`, because 3 doubled foot slide on one clip).
+- *Folded arm at the ear.* The contact IK measured the elbow across the person's
+  shoulder-to-hand line, which is a few cm long with the hand at the ear, and aimed at a
+  target closer than the arm can fold. Both swung ~10-24 deg a frame. It now uses the upper
+  arm's own direction and keeps last frame's aim in proportion to how far inside the fold
+  the target is.
+- *The judge couldn't see it.* `pops` looks at bone directions only. `roll_pops` applies the
+  same formula to each bone's roll about its own axis (`export_motion` writes `xaxes`).
+
+30 clips, 10 fps, live vs. merged main: judge (old formula) 2.98 -> 2.63, no clip >10% worse;
+offline@fps 2.45 -> 2.40; phone.mp4 judge 7.79 -> 4.26, pops 7.41 -> 2.44, roll_pops 15.3 -> 5.4
+(`reviews/stream/dec16_phone_pops/`). Live roll_pops are still 5.5x offline (18.9 vs. 3.5),
+mostly hand roll from the tracker.
+
 ## Files
 
 | path | what |
