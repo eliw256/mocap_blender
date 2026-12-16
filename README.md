@@ -70,6 +70,27 @@ appears in the 3D View sidebar (N panel) with these buttons:
 - **Auto-detect Profile**
 - **Apply Take**
 
+### Clothes from the video (cloth layer)
+
+```bash
+.venv/bin/python -m mocap.garment takes/clip.track.npz        # -> takes/clip.garment.json
+blender -b avatar.blend --python blender/mocap_cloth.py -- bake \
+    --garment takes/clip.garment.json --take takes/clip.take.npz \
+    --profile profiles/skip4d_chibi.json --save out/clip_cloth.blend
+```
+
+`mocap.garment` reads what the person wears: MediaPipe's multiclass segmenter labels
+clothes and skin, and walking the tracked skeleton through that labelling gives sleeve
+length, leg length, skirt vs. pants and two colours. On 30 hand-labelled clips
+(`--eval reviews/garment/labels.json`) it gets the top 29/30 and the bottom 25/29 right.
+It misses wide-leg trousers and crouched jeans, which it calls skirts.
+
+`blender/mocap_cloth.py` cuts the garments from the avatar's own skin (no garment
+assets), builds a skirt as a tube around the hips, and runs a small position-based
+cloth solver against the skinned pose: loose parts swing, and tight parts stay put.
+Live, set **Clothes** in the Mocap panel before **Start Live**. The cloth adds
+7 ms per frame for a shirt and trousers and 11 ms for a top and skirt (RTX 2070 box, 10 fps).
+
 ### Speed (M2, 16 GB)
 
 | stage | time |
