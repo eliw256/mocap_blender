@@ -36,8 +36,9 @@ SPEC = {
     "root.vert_hz":      (3.0, (1.5, 6.0), "vertical offset smoothing"),
     "contacts.hz":       (4.0, (2.0, 8.0), "foot contact (lock) smoothing"),
     # live only (mocap/incremental.py)
-    "live.flip_switch":  (1.0, (1.0, 6.0), "cost of switching a limb's depth sign, relative to offline "
+    "live.flip_switch":  (1.0, (1.0, 6.0), "cost of switching an arm segment's depth sign, relative to offline "
                                            "(zero lag never sees a one-frame flip come back)"),
+    "live.flip_switch_legs": (1.0, (1.0, 6.0), "the same for leg segments"),
 }
 DEFAULTS = {k: v[0] for k, v in SPEC.items()}
 

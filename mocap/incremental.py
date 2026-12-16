@@ -122,6 +122,9 @@ def _prior1(kind, side, lat, up, fwd, pdir):
     return _nrm(d)
 
 
+_LEG_ROOTS = {S.L_HIP, S.R_HIP, S.L_KNEE, S.R_KNEE, S.L_ANK, S.R_ANK}
+
+
 class IncrementalSolver(LiveSolver):
     name = "incremental"
     lag_s = 0.0
@@ -434,7 +437,8 @@ class IncrementalSolver(LiveSolver):
             else:
                 D0, d0 = prev
                 ang = np.arccos(np.clip(d0 @ d.T, -1, 1))
-                D = (D0[:, None] + ang * 3.0 * prm.get("live.flip_switch")).min(0) + U
+                k_sw = prm.get("live.flip_switch_legs" if p in _LEG_ROOTS else "live.flip_switch")
+                D = (D0[:, None] + ang * 3.0 * k_sw).min(0) + U
             D = D - D.min()
             self.dflip[(p, c)] = (D, d)
             if D.argmin() == 1:
