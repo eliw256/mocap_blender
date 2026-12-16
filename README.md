@@ -643,6 +643,12 @@ only need the frame (and last frame's crops), so on separate threads the critica
 the slowest of them, not the sum. SAM 3D Body in the background costs RTMW3D 27 ms of
 GPU contention.
 
+**Hands in the live path.** Holistic looked like waste (it re-runs a body-pose model to
+find hands) but measured as the cheapest good option at 10 fps: wrist crops alone find
+hands about half as often and cost more (a palm detector per side per frame); RTMW3D's
+hands alone save the ~42 ms, are closer to SAM 3D Body in 2D, but their depth makes the
+solved 3D fingers much worse (`FrameTracker(hands=...)`, `mocap.live --hands`). Holistic stays.
+
 **Live viewport** (`python -m mocap.live`, then open http://localhost:8770): webcam 0 at
 10 fps (or `--video FILE --loop` played as a camera) -> trackers -> the zero-lag causal
 solver, always on the newest frame (frames that arrive while it is busy are dropped and

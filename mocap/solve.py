@@ -882,6 +882,7 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
             np.linalg.norm(body[:, 11] - body[:, 12], axis=1)
         mpp = gauss_smooth(hampel(tor_w / np.maximum(tor_px, 1), frames(5, fps), 2.5), 1.0, fps)
     rtm_src = {0: np.zeros(n, bool), 1: np.zeros(n, bool)}
+    no_mp_hands = bool(np.isnan(trk["hand_world"]).all())
     for side in (0, 1):
         hw = mp_to_blender(trk["hand_world"][:, side].astype(np.float64))
         valid = ~np.isnan(hw[:, 0, 0])
@@ -962,7 +963,10 @@ def solve_hands(trk, body, fps, log=print, jconf=None):
             # density of good detections around each frame (isolated hits count little)
             # RTMW's hands are noisier than MediaPipe's: they count half, so stretches
             # filled by RTMW get smoothed harder (adaptive smoothing below)
-            dens = valid.astype(float) * np.where(rtm_src[side], 0.5, 1.0)
+            # (with no MediaPipe hands at all - the live tracker's hands="none" - RTMW3D is
+            # the only source and counts fully: measured against SAM 3D Body its finger curl
+            # is closer than MediaPipe's, and it is no jumpier)
+            dens = valid.astype(float) * np.where(rtm_src[side], 1.0 if no_mp_hands else 0.5, 1.0)
             w = smoothstep(0.3, 0.75, gauss_smooth(dens, 1.5, fps))
             q = slerp(q_fallback, q_h, w)
             # finger shapes in the hand's own frame, normalised to unit palm length

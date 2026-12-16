@@ -205,9 +205,22 @@ class FrameTracker:
     fields (the same as one row of a .track.npz); with timing=True, self.last_ms holds
     milliseconds per stage for it."""
 
-    def __init__(self, W, H, gpu, timing=False):
+    def __init__(self, W, H, gpu, timing=False, hands="holistic"):
+        """hands: where MediaPipe hands come from.
+          "holistic"  Holistic first, wrist crops for what it misses (offline default).
+          "crops"     wrist crops only. Measured at 10 fps on 6 clips: finds hands about
+                      half as often as Holistic AND costs more (a palm detector per side
+                      per frame, ~50 ms vs ~42).
+          "none"      no MediaPipe hands; the solver takes RTMW3D's (computed anyway).
+                      Saves the ~42 ms hand stage. In 2D RTMW3D's finger curl is closer to
+                      SAM 3D Body's than MediaPipe's (0.24 vs 0.32), but its depth is poor:
+                      the solved 3D finger curl moves far from the offline take (0.06-0.18
+                      -> 0.32-0.42 on 4 of 5 clips). So Holistic stays the default, live too;
+                      its cost is better hidden by running it beside the body pose."""
         import mediapipe as mp
-        self.mp, self.W, self.H, self.timing = mp, W, H, timing
+        if hands not in ("holistic", "crops", "none"):
+            raise ValueError(f"hands must be holistic, crops or none, not {hands!r}")
+        self.mp, self.W, self.H, self.timing, self.hands_mode = mp, W, H, timing, hands
         try:
             self.pose_lm, self.face_lm, hand_l, hand_r, self.holo = _make_landmarkers(gpu)
             if gpu:
@@ -314,7 +327,7 @@ class FrameTracker:
         # ---- hands, pass 1: Holistic. It finds hands from the body skeleton instead of
         # a palm detector, so it copes far better with blurry or side-on hands.
         got = [False, False]
-        if pose_px is not None:
+        if pose_px is not None and self.hands_mode == "holistic":
             hr = self.holo.detect_for_video(img, t_ms)
             sh = np.linalg.norm(pose_px[11, :2] - pose_px[12, :2]) + 1e-6
             for lms, wl in ((hr.left_hand_landmarks, hr.left_hand_world_landmarks),
@@ -337,7 +350,7 @@ class FrameTracker:
         # ---- hands, pass 2: per-side crop + dedicated HandLandmarker for any hand
         # Holistic missed.
         for side in (0, 1):
-            if got[side]:
+            if got[side] or self.hands_mode == "none":
                 continue
             box = _hand_box(pose_px, side, self.prev_hand[side])
             self.prev_hand[side] = None
