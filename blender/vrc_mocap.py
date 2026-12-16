@@ -8,6 +8,7 @@ bl_info = {
                    "blinks, gaze, lip sync and world motion.",
     "category": "Animation",
 }
+
 """
 Stage 3 - RETARGET (runs inside Blender).
 
