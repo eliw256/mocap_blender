@@ -167,7 +167,7 @@ class WholeBody3D:
 
 
 # --------------------------------------------------------------------------- worker
-def _make_landmarkers(gpu: bool = True):
+def _make_landmarkers(gpu: bool = True, pose_model: str = "heavy"):
     """GPU (Metal) delegate: pose drops from ~62 ms to ~11 ms per frame on an M2."""
     from mediapipe.tasks.python import vision
     from mediapipe.tasks.python.core.base_options import BaseOptions as _BO
@@ -177,7 +177,7 @@ def _make_landmarkers(gpu: bool = True):
     def BaseOptions(model_asset_path):
         return _BO(model_asset_path=model_asset_path, delegate=dlg)
     pose = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=os.path.join(MODEL_DIR, "pose_landmarker_heavy.task")),
+        base_options=BaseOptions(model_asset_path=os.path.join(MODEL_DIR, f"pose_landmarker_{pose_model}.task")),
         running_mode=V, num_poses=1, min_pose_detection_confidence=0.5,
         min_pose_presence_confidence=0.5, min_tracking_confidence=0.5))
     face = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
@@ -205,7 +205,7 @@ class FrameTracker:
     fields (the same as one row of a .track.npz); with timing=True, self.last_ms holds
     milliseconds per stage for it."""
 
-    def __init__(self, W, H, gpu, timing=False, hands="holistic", parallel=False):
+    def __init__(self, W, H, gpu, timing=False, hands="holistic", parallel=False, pose_model="heavy"):
         """hands: where MediaPipe hands come from.
           "holistic"  Holistic first, wrist crops for what it misses (offline default).
           "crops"     wrist crops only. Measured at 10 fps on 6 clips: finds hands about
@@ -224,7 +224,7 @@ class FrameTracker:
             raise ValueError(f"hands must be holistic, crops or none, not {hands!r}")
         self.mp, self.W, self.H, self.timing, self.hands_mode = mp, W, H, timing, hands
         try:
-            self.pose_lm, self.face_lm, hand_l, hand_r, self.holo = _make_landmarkers(gpu)
+            self.pose_lm, self.face_lm, hand_l, hand_r, self.holo = _make_landmarkers(gpu, pose_model)
             if gpu:
                 # A GPU delegate can load fine and still fail on the first frame (common on
                 # Linux without a working EGL setup), so prove it on a blank frame first.
@@ -233,7 +233,7 @@ class FrameTracker:
                 self.holo.detect_for_video(blank, 0)          # so the same models are reused
         except Exception:
             gpu = False
-            self.pose_lm, self.face_lm, hand_l, hand_r, self.holo = _make_landmarkers(False)
+            self.pose_lm, self.face_lm, hand_l, hand_r, self.holo = _make_landmarkers(False, pose_model)
         try:
             self.wb3d = WholeBody3D()
         except Exception as e:                       # rtmlib missing: MediaPipe only

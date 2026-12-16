@@ -665,6 +665,13 @@ clips (with SAM, without SAM at 30 and 10 fps, and the sparse SAM-anchor path). 
 live window solve: 54 -> **29 ms**. Viewport on `dance`: capture->solved 181 -> 161 ms,
 7.2 -> 8.6 fps processed, drops 29% -> 19%.
 
+**Faster body pose (live).** MediaPipe's pose model was the slowest tracker on the 2070's
+CPU. Tracked at 10 fps on 8 clips with each model and solved (no SAM), against the SAM
+offline take: heavy 60 ms, main limbs 19.1 deg off, depth backwards 15.5%; **full 25 ms,
+18.6 deg, 12.9%**; lite 19 ms, 18.7 deg, 14.4% (fidelity to their own 2D: 3.8 / 4.4 / 4.9
+deg). The live path now uses full (`--pose-model`); offline keeps heavy. Viewport on
+`dance`: capture->solved 164 -> **142 ms**, 9.6 fps processed, drops 19% -> 8%.
+
 **Live viewport** (`python -m mocap.live`, then open http://localhost:8770): webcam 0 at
 10 fps (or `--video FILE --loop` played as a camera) -> trackers -> the zero-lag causal
 solver, always on the newest frame (frames that arrive while it is busy are dropped and

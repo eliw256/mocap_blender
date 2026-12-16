@@ -36,6 +36,7 @@ uv pip install --python .venv/bin/python \
 mkdir -p mocap/models
 B=https://storage.googleapis.com/mediapipe-models
 for u in pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task \
+         pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task \
          face_landmarker/face_landmarker/float16/latest/face_landmarker.task \
          hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task \
          holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task; do
