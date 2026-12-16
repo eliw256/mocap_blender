@@ -766,6 +766,13 @@ MediaPipe's own 3D (18 deg vs. 18 deg limb error, cross-validated by performer).
 
 To add a solver, subclass `LiveSolver` in `mocap/stream.py` and register it in `SOLVERS`.
 
+`mocap/lag_sweep.py` replays every clip through the window solver at each fixed lookahead L
+(frame t is output once frames up to t + L are in; default L = 0 to 1 s) and reports sk_cost
+and dev against L, all lags scored on the same frames, with a table and `lag_sweep.svg`
+(`reviews/stream/dec15_lag_sweep/`). At 10 fps one frame of lookahead takes the median
+sk_cost from 1.88 to 1.04, and the curve is flat past ~0.4 s. Even one frame is over the
+100 ms live budget, though.
+
 ## Files
 
 | path | what |
@@ -780,6 +787,7 @@ To add a solver, subclass `LiveSolver` in `mocap/stream.py` and register it in `
 | `mocap/judge.py` | appeal metrics + fidelity guardrail used by the tuner |
 | `mocap/tune.py` | overnight parameter search and morning report |
 | `mocap/stream.py` | stream-replay harness: live (causal) solvers scored against the offline take |
+| `mocap/lag_sweep.py` | sk_cost and dev of the fixed-lag window solver against lookahead L |
 | `mocap/profile_live.py` | ms per stage of the live path at the stream's frame rate |
 | `mocap/live.py`, `mocap/live_viewer.html` | live viewport: camera -> trackers -> causal solver, in a browser and as JSON |
 | `mocap/glitch_check.py` | Gemma filmstrip glitch check (second opinion only) |
