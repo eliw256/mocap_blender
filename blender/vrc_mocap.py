@@ -675,17 +675,17 @@ def retarget(rig, take, prof, log=print):
         knuck = (joints[:, pi_] + joints[:, ii]) / 2
         touch = joints[:, wi] + 1.3 * (knuck - joints[:, wi])
         off = (touch - ears) / r_h                               # head-radius units, world axes
-        # which way the PERSON's elbow sticks out from their shoulder->hand line; this
-        # is proportion-free, unlike the elbow of the direction-copied chibi arm
+        # which way the PERSON's elbow points from their shoulder: the IK takes the part
+        # of it across the avatar's own shoulder->target line (stable_pole), so a nearly
+        # straight arm gives a tiny offset that the anatomical preference outweighs.
+        # Not projected across the person's shoulder->hand line here: with the hand at the
+        # ear that line is a few cm long and swings with every wobble of the hand, and the
+        # elbow direction measured across it swung 24 deg/frame (p95 101) on phone.mp4
+        # while the upper arm itself held still.
         sh_ = joints[:, wi - 4]
         el_ = joints[:, wi - 2]
-        ax_ = touch - sh_
-        ax_ = ax_ / np.maximum(np.linalg.norm(ax_, axis=1, keepdims=True), 1e-9)
-        pp_ = (el_ - sh_) - ((el_ - sh_) * ax_).sum(1, keepdims=True) * ax_
-        # keep its real size (relative to the upper arm): a barely-bent arm gives a
-        # tiny offset whose direction is noise, and must not be blown up to unit length
         L_up = np.median(np.linalg.norm(el_ - sh_, axis=1)) + 1e-9
-        elbow_dir[s] = gauss_np(pp_ / L_up, 3.0, fps)
+        elbow_dir[s] = gauss_np((el_ - sh_) / L_up, 3.0, fps)
         d = np.linalg.norm(off, axis=1)
         w = np.clip(gauss_np(smoothstep_np(2.2, 1.4, d), 3.0, fps), 0, 1) * prof.get("contact_strength", 1.0)
         aw = None
@@ -753,6 +753,7 @@ def retarget(rig, take, prof, log=print):
         n_contact = 0
         n_avoid = 0
         prev_pole = {}
+        prev_dn = {}      # contact IK: last frame's shoulder->target direction, per side
         LIMIT_HITS.clear()
         Qs = []           # per frame: dict bone -> world delta quaternion
         I = Quaternion()
@@ -890,8 +891,17 @@ def retarget(rig, take, prof, log=print):
                         wf = float(plan[s]["w"][f])
                         T_ = S_ + Vector(plan[s]["W"][f]).lerp(Vector(plan[s]["T"][f]), wf)
                         dv = T_ - S_
-                        dist = min(max(dv.length, 0.35 * (l1 + l2)), l1 + l2 - 1e-4)
+                        d_min = 0.35 * (l1 + l2)
+                        dist = min(max(dv.length, d_min), l1 + l2 - 1e-4)
+                        # A target closer to the shoulder than the arm can fold (a paw at
+                        # the ear) can't be reached anyway, and the direction to it is a
+                        # few cm vector that turned ~10 deg a frame on phone.mp4. The
+                        # closer it is, the more of last frame's direction is kept.
+                        if s in prev_dn:
+                            keep = smoothstep(d_min, 0.5 * d_min, dv.length)
+                            dv = dv + prev_dn[s] * (d_min * keep)
                         dn = dv.normalized()
+                        prev_dn[s] = dn.copy()
                         # continuity prior: the elbow should point roughly where it did
                         # last frame (anatomical guess only to start)
                         pref_ = prev_pole.get(s) if s in prev_pole else Vector(plan[s]["pref"][f])
