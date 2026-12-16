@@ -1,0 +1,14 @@
+{
+  "setup": "aist2_KR_sFM_c01 body motion on the skip4D chibi (1.1 m), first 90 frames (3 s at 30 fps), garments from blender/mocap_cloth.py --nedo-export; NeDO checkpoint 2026-12-05.pt, 5 iterations, RTX 2070 SUPER; times are steady state (first third skipped); stretch = edge length / rest, p99 per frame averaged, same measure for both",
+  "shirt_pants_919v": {
+    "ours_live_10fps": {"ms_per_frame": 7, "stretch_p99": 2.16, "stretch_max": 24.8, "note": "max is the avatar's crotch skinning, same as plain skinning"},
+    "nedo_dt_1_300":   {"ms_per_10fps_frame": 118, "stretch_p99": 3.11, "stretch_max": 53.0, "body_depth_mm_peak": 579},
+    "nedo_dt_1_100":   {"ms_per_10fps_frame": 40, "stretch_p99": 2.75, "stretch_max": 14.5, "body_depth_mm_peak": 331}
+  },
+  "top_skirt_1144v": {
+    "ours_live_10fps": {"ms_per_frame": 11, "stretch_p99": 1.68, "stretch_max": 4.2},
+    "nedo_dt_1_300":   {"ms_per_10fps_frame": 158, "stretch_p99": 4.81, "stretch_max": 106.5, "body_depth_mm_peak": 265},
+    "nedo_dt_1_100":   {"ms_per_10fps_frame": 62, "stretch_p99": 6.21, "stretch_max": 90.2, "body_depth_mm_peak": 75}
+  },
+  "verdict": "Off the shelf, NeDO is over the <100 ms budget on its own at its trained step and stretches/penetrates more on this chibi body (out of its SMPL-adult training data). Keep the position-based layer live. Retraining NeDO on chibi bodies is the only route worth trying."
+}
