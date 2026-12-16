@@ -27,9 +27,23 @@ def fill_gaps(x: np.ndarray, valid: np.ndarray | None = None) -> np.ndarray:
         return np.nan_to_num(x)
     if valid.all():
         return x
+    # np.interp per column, done once for all columns (they share the gaps): each missing
+    # frame between valid frames a < i < b gets f[a] + (f[b] - f[a]) / (b - a) * (i - a),
+    # edges hold the nearest valid value - the same arithmetic np.interp uses.
     t = np.arange(n)
-    for j in range(flat.shape[1]):
-        flat[:, j] = np.interp(t, t[valid], flat[valid, j])
+    vi = np.nonzero(valid)[0]
+    nxt = np.searchsorted(vi, t)                       # first valid index >= t
+    a = vi[np.clip(nxt - 1, 0, len(vi) - 1)]
+    b = vi[np.clip(nxt, 0, len(vi) - 1)]
+    miss = ~valid
+    left, right = miss & (t < vi[0]), miss & (t > vi[-1])
+    mid = miss & ~left & ~right
+    if mid.any():
+        fa, fb = flat[a[mid]], flat[b[mid]]
+        slope = (fb - fa) / (b[mid] - a[mid])[:, None].astype(np.float64)
+        flat[mid] = slope * (t[mid] - a[mid])[:, None].astype(np.float64) + fa
+    flat[left] = flat[vi[0]]
+    flat[right] = flat[vi[-1]]
     return flat.reshape(x.shape)
 
 

@@ -672,6 +672,16 @@ offline take: heavy 60 ms, main limbs 19.1 deg off, depth backwards 15.5%; **ful
 deg). The live path now uses full (`--pose-model`); offline keeps heavy. Viewport on
 `dance`: capture->solved 164 -> **142 ms**, 9.6 fps processed, drops 19% -> 8%.
 
+**Solve: hidden, not shrunk.** The 3 s window solve is ~29 ms of fixed per-call overhead
+(~40k small numpy calls): a shorter window barely helps (1.5 s: 25 ms) and costs quality
+(sk_cost 4.40 at 3 s, ~5.8 at 1.5-2.5 s), and vectorising gap filling (bit-identical)
+saved ~1 ms. Getting it under 20 ms needs an incremental solver. But the delay was mostly
+waiting: processing (~95 ms) nearly filled the 100 ms between frames, so a new frame
+waited ~44 ms for the last one. Now tracking and solving are pipelined (the solver runs
+on its own thread, one frame behind the tracker; `--no-pipeline` for the old way).
+Viewport on `dance`: capture->solved 141 -> **96 ms** p50 (p95 205 -> 162), every
+frame processed, drops 8% -> 1%.
+
 **Live viewport** (`python -m mocap.live`, then open http://localhost:8770): webcam 0 at
 10 fps (or `--video FILE --loop` played as a camera) -> trackers -> the zero-lag causal
 solver, always on the newest frame (frames that arrive while it is busy are dropped and

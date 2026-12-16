@@ -186,9 +186,10 @@ class Capture(threading.Thread):
 
 # ------------------------------------------------------------------ processing
 class Live:
-    def __init__(self, cap, fps, run_dir, window, hands="holistic", parallel=True, pose_model="full"):
+    def __init__(self, cap, fps, run_dir, window, hands="holistic", parallel=True, pose_model="full",
+                 pipeline=True):
         self.cap, self.fps, self.run_dir, self.hands, self.parallel = cap, fps, run_dir, hands, parallel
-        self.pose_model = pose_model
+        self.pose_model, self.pipeline = pose_model, pipeline
         self.window = window
         self.latest = {"status": "starting"}
         self.jpg = None
@@ -218,10 +219,56 @@ class Live:
         static = {"fps": np.float64(self.fps), "size": np.array([W, H]), "src_size": np.array([W, H]),
                   "video": "", "arkit": np.array(ARKIT)}
         solver.reset(static, self.fps)
-        last_seq, processed, dropped, last_ms, last_epoch = 0, 0, 0, 0, 0
-        t_start = time.time()
-        rate = None
-        prev_done = None
+        self._t_start = time.time()
+        # Pipeline: this thread tracks; a second one solves, so the tracker can start on
+        # the next frame while the last one is being solved (the solver is ~30 ms of small
+        # numpy calls; with tracking ~60 ms a frame otherwise waits ~half a frame interval).
+        import queue
+        q = queue.Queue(maxsize=2)
+        state = {"processed": 0, "rate": None, "prev_done": None, "epoch": 0}
+
+        def finish(item):
+            seq, t_cap, frame, vpos, epoch, res, ms, t0, dropped = item
+            if epoch != state["epoch"]:            # seek or loop: start the solver afresh
+                solver.reset(static, self.fps)
+                with self.lock:
+                    self.take_frames.clear()
+                state["epoch"] = epoch
+            t1 = time.perf_counter()
+            emitted = solver.push(res, None)
+            ms["solve"] = (time.perf_counter() - t1) * 1e3
+            ms["total"] = (time.perf_counter() - t0) * 1e3
+            t_done = time.time()
+            state["processed"] += 1
+            if state["prev_done"] is not None:
+                inst = 1.0 / max(t_done - state["prev_done"], 1e-6)
+                state["rate"] = inst if state["rate"] is None else 0.8 * state["rate"] + 0.2 * inst
+            state["prev_done"] = t_done
+            rec = self._record(seq, state["processed"], dropped, t_cap, t_done, self._t_start, ms, state["rate"],
+                               res, emitted, W, H)
+            rec["video_t"] = None if vpos is None else round(vpos, 2)
+            jpg = self._overlay(frame, res, rec)
+            with self.lock:
+                if emitted:
+                    for _f, fr in emitted:
+                        self.take_frames.append(fr)
+                    self.take_static = solver.take_static()
+                    self.take_seq = seq
+                self.latest, self.jpg = rec, jpg
+                self.history.append({k: rec[k] for k in ("frame", "t", "latency_ms", "ms", "fps", "dropped", "person")})
+            self.log.write(json.dumps(rec) + "\n")
+            self.log.flush()
+
+        def solver_loop():
+            while True:
+                item = q.get()
+                if item is None:
+                    return
+                finish(item)
+        if self.pipeline:
+            threading.Thread(target=solver_loop, daemon=True, name="solver").start()
+
+        last_seq, dropped, last_ms, last_epoch = 0, 0, 0, 0
         while True:
             with self.cap.lock:
                 item = self.cap.latest
@@ -232,44 +279,23 @@ class Live:
                 time.sleep(0.003)
                 continue
             seq, t_cap, frame, vpos, epoch = item
-            if epoch != last_epoch:                # seek or loop: start the solver and tracker afresh
-                solver.reset(static, self.fps)
-                with self.lock:
-                    self.take_frames.clear()
+            if epoch != last_epoch:                # seek or loop: the tracker forgets the last frame
                 tracker.prev_face, tracker.prev_hand, tracker.prev_gray, tracker.prev_mask = None, [None, None], None, None
+                tracker.prev_pose = None
                 last_epoch = epoch
             dropped += max(0, seq - last_seq - 1) if last_seq else 0
             last_seq = seq
             t0 = time.perf_counter()
-            t_ms = max(last_ms + 1, int((t_cap - t_start) * 1000) + 1)   # MediaPipe needs strictly increasing
+            t_ms = max(last_ms + 1, int((t_cap - self._t_start) * 1000) + 1)   # MediaPipe needs strictly increasing
             last_ms = t_ms
             res = tracker(frame, t_ms)
             ms = dict(tracker.last_ms)
-            t1 = time.perf_counter()
-            emitted = solver.push(res, None)
-            ms["solve"] = (time.perf_counter() - t1) * 1e3
-            ms["total"] = (time.perf_counter() - t0) * 1e3
-            ms["tracking"] = (t1 - t0) * 1e3
-            t_done = time.time()
-            processed += 1
-            if prev_done is not None:
-                inst = 1.0 / max(t_done - prev_done, 1e-6)
-                rate = inst if rate is None else 0.8 * rate + 0.2 * inst
-            prev_done = t_done
-            rec = self._record(seq, processed, dropped, t_cap, t_done, t_start, ms, rate, res, emitted, W, H)
-            rec["video_t"] = None if vpos is None else round(vpos, 2)
-            jpg = self._overlay(frame, res, rec)
-            if emitted:
-                with self.lock:
-                    for _f, fr in emitted:
-                        self.take_frames.append(fr)
-                    self.take_static = solver.take_static()
-                    self.take_seq = seq
-            with self.lock:
-                self.latest, self.jpg = rec, jpg
-                self.history.append({k: rec[k] for k in ("frame", "t", "latency_ms", "ms", "fps", "dropped", "person")})
-            self.log.write(json.dumps(rec) + "\n")
-            self.log.flush()
+            ms["tracking"] = (time.perf_counter() - t0) * 1e3
+            work = (seq, t_cap, frame, vpos, epoch, res, ms, t0, dropped)
+            if self.pipeline:
+                q.put(work)                        # blocks only if the solver is 2 frames behind
+            else:
+                finish(work)
 
     def _record(self, seq, processed, dropped, t_cap, t_done, t_start, ms, rate, res, emitted, W, H):
         px = res["pose_px"]
@@ -394,6 +420,8 @@ def main():
                          "as close to SAM 3D Body as heavy (8 clips)")
     ap.add_argument("--sequential", action="store_true",
                     help="run the trackers one after another (as offline) instead of on threads")
+    ap.add_argument("--no-pipeline", action="store_true",
+                    help="track and solve one frame at a time (no overlap between frames)")
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--host", default="127.0.0.1")
     a = ap.parse_args()
@@ -403,7 +431,7 @@ def main():
     json.dump(vars(a), open(os.path.join(run_dir, "config.json"), "w"), indent=1)
     cap = Capture(a.camera, a.video, a.fps, a.max_side, a.loop)
     cap.start()
-    live = Live(cap, a.fps, run_dir, a.window, a.hands, not a.sequential, a.pose_model)
+    live = Live(cap, a.fps, run_dir, a.window, a.hands, not a.sequential, a.pose_model, not a.no_pipeline)
     threading.Thread(target=live.run, daemon=True).start()
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(live))
     print(f"[live] http://{a.host}:{a.port}  (frames.json log: {run_dir})", flush=True)
