@@ -696,14 +696,36 @@ contacts still run the offline stage code on the last 1.5 s.
 vs 18.5 deg; ~0.6x the time per frame (about 16-18 ms vs 28 on a quiet machine). The
 mean judge is held up by a few clips (aist2_BR_sBM_c01 foot slide, expressions hands).
 
-**Live viewport** (`python -m mocap.live`, then open http://localhost:8770): webcam 0 at
-10 fps (or `--video FILE --loop` played as a camera) -> trackers -> the zero-lag causal
-solver, always on the newest frame (frames that arrive while it is busy are dropped and
-counted). The page shows the camera with the tracked 2D overlay, the solved skeleton
-from the front and side, and ms per stage against the 100 ms budget. The same data is
-there for agents and scripts: `GET /frame.json` (newest frame: timings, capture-to-solved
-latency, drops, 2D pose, solved joints, contacts), `GET /frame.jpg` (overlay image),
-`GET /history.json?n=50`, and every frame in `reviews/live/<run>/frames.jsonl`.
+**Live viewport** (`python -m mocap.live`, then open http://localhost:8770): a source (a
+webcam, or a video played as one) -> trackers -> the zero-lag causal solver, always on the
+newest frame (frames that arrive while it is busy are dropped and counted). The page shows
+the camera with the tracked 2D overlay, the solved skeleton from the front and side, and
+ms per stage against the 100 ms budget. The same data is there for agents and scripts:
+`GET /frame.json` (newest frame: timings, capture-to-solved latency, drops, 2D pose,
+solved joints, contacts), `GET /frame.jpg` (overlay image), `GET /history.json?n=50`, and
+every frame in `reviews/live/<run>/frames.jsonl`.
+
+**Sessions.** The server stays up; a session is one source with its options and its own
+run folder (`reviews/live/<run>/`: `config.json`, `frames.jsonl`, and `summary.json` when it
+stops). Without `--camera`/`--video` the server starts idle; with them it starts that
+session right away, as before. The bar at the top of the page picks the source (the
+webcams that opened at startup, the videos in `stock_videos/`, or any file path) and the
+options (fps, pose model, hands, loop), with **Start** / **Stop** and the status (idle,
+starting, running, stopping, error with its message); **Recent sessions** lists the last
+runs (start, source, duration, frames, fps, capture->solved p50/p95, drops). Stop releases
+the webcam, kills ffmpeg and closes the trackers; start/stop cycles leave the thread count,
+child processes and memory where they were. The same over HTTP (errors are 4xx with
+`{"error": ...}`; 409 when a session is already running, or none is):
+
+    GET /session/start?source=video&path=stock_videos/dance.mp4&fps=10&loop=1&pose_model=full&hands=holistic
+    GET /session/start?source=camera&camera=0
+    GET /session/stop
+    GET /session.json        status, the session (config, run dir, live numbers), cameras, videos
+    GET /sessions.json?n=10  recent sessions with their summary numbers
+
+While no session runs, `/frame.json` is `{"status": "idle"}`, `/window.npz` is 204,
+`/frame.jpg` 503 and `/history.json` `[]`. Frame numbers carry on from one session to the
+next, so the Blender live link simply picks up the next session's frames.
 
 **The avatar, live, in Blender.** With the viewport running, open the avatar .blend,
 and in the Mocap tab press **Start Live** (Live server: `http://127.0.0.1:8770`). Blender
@@ -713,9 +735,8 @@ shape keys of the newest frame directly, without keyframes; **Stop Live** gives 
 avatar its animation back. It reports each frame it shows (`/avatar`), so the page and
 `/frame.json` show how many frames behind the avatar is and its retarget time (~22-28
 ms). Headless, for testing: `blender -b AVATAR.blend --python blender/vrc_mocap.py --
-live --profile P.json --seconds 20 --render still.png` logs every frame shown. With
---video, the page
-`--video`, the page has playback controls (restart, play/pause with space, one frame
+live --profile P.json --seconds 20 --render still.png` logs every frame shown. With a
+video source, the page has playback controls (restart, play/pause with space, one frame
 with the right arrow, a seek bar, 0.25-2x speed, loop), also scriptable as
 `GET /control?action=pause|play|toggle|step|seek&value=S|speed&value=X|loop&value=0/1`.
 Playing slower leaves the solver time for every frame; a seek or a loop restarts the

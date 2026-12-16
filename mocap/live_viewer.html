@@ -6,14 +6,41 @@
 <title>Mocap live</title>
 <style>
   :root { --bg:#f6f6f4; --panel:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e3e3de; --bone:#1d1d1b;
-          --accent:#d9480f; --ok:#2b8a3e; --bar:#c5c5bd; }
+          --accent:#d9480f; --ok:#2b8a3e; --bar:#c5c5bd; --warn:#b7791f; --field:#fff; }
   @media (prefers-color-scheme: dark) {
     :root { --bg:#151514; --panel:#1f1f1d; --ink:#ecece8; --mute:#9a9a93; --line:#33332f; --bone:#ecece8;
-            --accent:#ff8a4c; --ok:#69db7c; --bar:#4a4a44; }
+            --accent:#ff8a4c; --ok:#69db7c; --bar:#4a4a44; --warn:#f0b429; --field:#151514; }
   }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, sans-serif; }
-  header { display:flex; gap:24px; align-items:baseline; flex-wrap:wrap; padding:14px 16px 6px; }
+  header { display:flex; gap:8px 24px; align-items:baseline; flex-wrap:wrap; padding:4px 16px 6px; }
+  /* session bar: source + options, start / stop, status */
+  .sessbar { display:flex; gap:8px 10px; align-items:center; flex-wrap:wrap; padding:12px 16px 4px; }
+  .sessbar label { color:var(--mute); display:flex; gap:4px; align-items:center; }
+  .sessbar select, .sessbar input[type=text], .sessbar input[type=number], .sessbar button, .linkbtn {
+    font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:6px; padding:3px 6px; }
+  .sessbar select:disabled, .sessbar input:disabled { opacity:.6; }
+  #src { max-width:220px; } #path { width:220px; } #optfps { width:56px; }
+  .sessbar button { padding:4px 14px; cursor:pointer; }
+  .sessbar button:disabled { opacity:.45; cursor:default; }
+  #start:not(:disabled) { background:var(--ok); border-color:var(--ok); color:var(--bg); font-weight:600; }
+  #stop:not(:disabled) { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  .pill { font-size:12px; font-weight:600; padding:2px 9px; border-radius:999px; border:1px solid currentColor;
+          color:var(--mute); text-transform:uppercase; letter-spacing:.04em; }
+  .pill.running { color:var(--ok); } .pill.starting, .pill.stopping { color:var(--warn); }
+  .pill.error, .pill.ended { color:var(--accent); }
+  #sessmsg { color:var(--mute); font-size:12px; overflow-wrap:anywhere; }
+  #sessmsg.err { color:var(--accent); }
+  .linkbtn { cursor:pointer; color:var(--mute); padding:2px 8px; margin-left:auto; }
+  #recent { margin:4px 16px 0; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 10px;
+            max-height:40vh; overflow:auto; }
+  #recent table { border-collapse:collapse; width:100%; font-size:12px; font-variant-numeric: tabular-nums; }
+  #recent th { text-align:left; color:var(--mute); font-weight:600; padding:3px 8px 3px 0; white-space:nowrap; }
+  #recent td { padding:3px 8px 3px 0; border-top:1px solid var(--line); white-space:nowrap; }
+  #recent td.src { white-space:normal; overflow-wrap:anywhere; }
+  #recent td.n, #recent th.n { text-align:right; }
+  #recent tr.cur td { color:var(--ok); }
+  .placeholder { color:#bbb; padding:16px; text-align:center; }
   h1 { font-size:18px; margin:0; }
   .stat { color:var(--mute); } .stat b { color:var(--ink); font-variant-numeric: tabular-nums; }
   .over b { color:var(--accent); }
@@ -23,7 +50,7 @@
   .panel h2 { font-size:13px; font-weight:600; margin:0 0 8px; color:var(--mute); }
   /* the camera frame fits the window: whole image visible, aspect kept, no page scroll */
   .stage { display:flex; justify-content:center; align-items:center; background:#000; border-radius:4px;
-           height: calc(100vh - 190px); min-height: 240px; }
+           height: calc(100vh - 232px); min-height: 240px; }
   #cam { max-width:100%; max-height:100%; width:auto; height:auto; display:block; }
   .controls { display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap; }
   .controls button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px;
@@ -45,19 +72,40 @@
 </style>
 </head>
 <body>
-<header>
+<div class="sessbar" role="group" aria-label="Session">
   <h1>Mocap live</h1>
+  <span class="pill" id="pill">…</span>
+  <select id="src" aria-label="Source"></select>
+  <input type="text" id="path" placeholder="path/to/video.mp4 (from the project, or absolute)" aria-label="Video file path" hidden>
+  <label>fps <input type="number" id="optfps" min="1" max="60" step="1" value="10"></label>
+  <label>pose <select id="optpose"><option>full</option><option>heavy</option><option>lite</option></select></label>
+  <label>hands <select id="opthands"><option>holistic</option><option>none</option><option>crops</option></select></label>
+  <label id="optlooplab"><input type="checkbox" id="optloop"> loop</label>
+  <button id="start">Start</button>
+  <button id="stop" disabled>Stop</button>
+  <span id="sessmsg"></span>
+</div>
+<header>
   <span class="stat">frame <b id="frame">–</b></span>
   <span class="stat" id="latbox">capture → solved <b id="lat">–</b> ms</span>
   <span class="stat">processed <b id="fps">–</b> fps (camera <b id="tfps">–</b>)</span>
   <span class="stat">dropped <b id="drop">–</b></span>
   <span class="stat">person <b id="person">–</b></span>
   <span class="stat" id="avbox" hidden>avatar (Blender) <b id="av">–</b></span>
+  <button class="linkbtn" id="recentbtn" aria-expanded="false" aria-controls="recent">Recent sessions ▸</button>
 </header>
+<section id="recent" hidden>
+  <table>
+    <thead><tr><th>started</th><th>source</th><th class="n">duration</th><th class="n">frames</th>
+      <th class="n">fps</th><th class="n">capture→solved p50 / p95</th><th class="n">dropped</th><th>status</th></tr></thead>
+    <tbody id="recentrows"><tr><td colspan="8">…</td></tr></tbody>
+  </table>
+</section>
 <div id="msg"></div>
 <main>
   <section class="panel"><h2 id="camtitle">Camera + tracked 2D</h2>
-    <div class="stage"><img id="cam" alt="Newest camera frame with the tracked body overlaid"></div>
+    <div class="stage"><img id="cam" alt="Newest camera frame with the tracked body overlaid" hidden>
+      <div class="placeholder" id="idlemsg">No session running. Pick a source above and press Start.</div></div>
     <div class="controls" id="controls" hidden>
       <button id="restart" title="Back to the start">⏮</button>
       <button id="play" title="Play / pause (space)">⏸</button>
@@ -87,14 +135,14 @@ const $ = id => document.getElementById(id);
 let lastFrame = -1;
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-function drawSkeleton(s) {
+function drawSkeleton(s, idle) {
   const c = $("skel"), g = c.getContext("2d");
   g.clearRect(0, 0, c.width, c.height);
   g.strokeStyle = css("--line"); g.lineWidth = 1;
   g.beginPath(); g.moveTo(c.width / 2, 10); g.lineTo(c.width / 2, c.height - 10); g.stroke();
   g.fillStyle = css("--mute"); g.font = "12px system-ui";
   g.fillText("front", 10, 18); g.fillText("side (camera on the left)", c.width / 2 + 10, 18);
-  if (!s) { g.fillText("solver warming up…", 10, 40); return; }
+  if (!s) { g.fillText(idle ? "no session" : "solver warming up…", 10, 40); return; }
   const J = s.joints, hip = [(J[23][0]+J[24][0])/2, (J[23][1]+J[24][1])/2, (J[23][2]+J[24][2])/2];
   const k = 150, cy = c.height * 0.58;
   const views = [[c.width / 4, p => [p[0] - hip[0], p[2] - hip[2]]],
@@ -127,7 +175,7 @@ function loadFrame(f) {
   if (loading) return;                      // the previous frame is still downloading: skip this one
   loading = true;
   const im = new Image();
-  im.onload = () => { $("cam").src = im.src; loading = false; };
+  im.onload = () => { $("cam").src = im.src; $("cam").hidden = false; $("idlemsg").hidden = true; loading = false; };
   im.onerror = () => { loading = false; };
   im.src = "/frame.jpg?f=" + f;
 }
@@ -160,23 +208,156 @@ document.addEventListener("keydown", e => {
   if (e.code === "ArrowRight") { e.preventDefault(); ctl("step"); }
 });
 
+// ---- sessions: start / stop from the page (the same as GET /session/start, /session/stop)
+let sess = {status: "idle"}, sessId = null, haveSources = false, busy = false, callErr = null;
+const store = {get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+               set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
+const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function fillSources(st) {
+  const src = $("src"), keep = store.get("live.src");
+  let html = "";
+  if (st.cameras.length)
+    html += `<optgroup label="Webcam">` + st.cameras.map(i => `<option value="camera:${i}">webcam ${i}</option>`).join("") + `</optgroup>`;
+  else html += `<option value="" disabled>no webcam opens</option>`;
+  html += `<optgroup label="Video (stock_videos)">` +
+    st.videos.map(v => `<option value="video:${esc(v)}">${esc(v.split("/").pop())}</option>`).join("") + `</optgroup>`;
+  html += `<option value="path">other video file…</option>`;
+  src.innerHTML = html;
+  if (keep && [...src.options].some(o => o.value === keep && !o.disabled)) src.value = keep;
+  else { const d = [...src.options].find(o => o.value.endsWith("/dance.mp4")) || [...src.options].find(o => !o.disabled);
+         if (d) src.value = d.value; }
+  $("path").value = store.get("live.path") || "";
+  const d = st.defaults;
+  $("optfps").value = store.get("live.fps") || d.fps;
+  $("optpose").value = store.get("live.pose") || d.pose_model;
+  $("opthands").value = store.get("live.hands") || d.hands;
+  $("optloop").checked = (store.get("live.loop") ?? "1") === "1";
+  srcChanged();
+  haveSources = true;
+}
+function srcChanged() {
+  const v = $("src").value;
+  $("path").hidden = v !== "path";
+  $("optlooplab").hidden = v.startsWith("camera:");
+}
+$("src").onchange = () => { store.set("live.src", $("src").value); srcChanged(); };
+
+function showSession(st) {
+  sess = st;
+  const s = st.session, status = st.status;
+  const pill = $("pill"); pill.textContent = status; pill.className = "pill " + status;
+  const active = ["starting", "running", "stopping"].includes(status);
+  for (const id of ["src", "path", "optfps", "optpose", "opthands", "optloop"]) $(id).disabled = active || busy;
+  $("start").disabled = active || busy;
+  $("stop").disabled = !s || status === "stopping" || busy;
+  $("stop").textContent = s && !active ? "Clear" : "Stop";
+  $("stop").title = s && !active ? "Clear the finished session" : "Stop the session (releases the camera)";
+  const m = $("sessmsg");
+  if (callErr) { m.textContent = callErr; m.className = "err"; }
+  else if (s && s.error) { m.textContent = s.error; m.className = "err"; }
+  else if (s) {
+    const c = s.config;
+    m.textContent = `${s.source} · ${c.fps} fps · ${c.pose_model} · hands ${c.hands} · ${s.run_dir}`; m.className = "";
+  } else if (st.last) {
+    const l = st.last;
+    m.textContent = `last: ${l.source}, ${l.processed} frames, p50 ${l.latency_p50 ?? "–"} ms`; m.className = "";
+  } else { m.textContent = ""; m.className = ""; }
+  if (!s || s.id !== sessId) { sessId = s ? s.id : null; resetView(); if (!$("recent").hidden) loadRecent(); }
+}
+function resetView() {
+  lastFrame = -1;
+  for (const id of ["frame", "lat", "fps", "tfps", "drop", "person"]) $(id).textContent = "–";
+  $("cam").hidden = true; $("idlemsg").hidden = false;
+  $("idlemsg").textContent = sessId ? "Starting… (loading the trackers takes a few seconds)"
+                                    : "No session running. Pick a source above and press Start.";
+  $("camtitle").textContent = "Camera + tracked 2D";
+  $("controls").hidden = true; $("hint").hidden = true; $("avbox").hidden = true;
+  drawSkeleton(null, !sessId); drawBars({});
+}
+async function pollSession() {
+  try {
+    const st = await (await fetch("/session.json", {cache: "no-store"})).json();
+    if (!haveSources) fillSources(st);
+    showSession(st);
+  } catch (e) {}
+}
+async function sessionCall(url) {
+  busy = true; callErr = null; showSession(sess);
+  try {
+    const r = await fetch(url, {cache: "no-store"});
+    const j = await r.json();
+    if (!r.ok) callErr = j.error || `HTTP ${r.status}`;
+  } catch (e) { callErr = String(e); }
+  busy = false;
+  await pollSession();
+  if (!$("recent").hidden) loadRecent();
+}
+$("start").onclick = () => {
+  const v = $("src").value, p = new URLSearchParams();
+  if (v.startsWith("camera:")) { p.set("source", "camera"); p.set("camera", v.slice(7)); }
+  else { p.set("source", "video"); p.set("path", v === "path" ? $("path").value.trim() : v.slice(6));
+         p.set("loop", $("optloop").checked ? "1" : "0"); }
+  p.set("fps", $("optfps").value); p.set("pose_model", $("optpose").value); p.set("hands", $("opthands").value);
+  store.set("live.path", $("path").value); store.set("live.fps", $("optfps").value);
+  store.set("live.pose", $("optpose").value); store.set("live.hands", $("opthands").value);
+  store.set("live.loop", $("optloop").checked ? "1" : "0");
+  $("sessmsg").textContent = "starting…"; $("sessmsg").className = "";
+  sessionCall("/session/start?" + p);
+};
+$("stop").onclick = () => {
+  if (["starting", "running"].includes(sess.status)) { $("pill").textContent = "stopping"; $("pill").className = "pill stopping"; }
+  sessionCall("/session/stop");
+};
+
+// ---- recent sessions (reviews/live/*/)
+const fmtDur = s => s == null ? "–" : s < 90 ? `${s.toFixed(0)} s` : `${(s / 60).toFixed(1)} min`;
+async function loadRecent() {
+  try {
+    const rows = await (await fetch("/sessions.json?n=12", {cache: "no-store"})).json();
+    $("recentrows").innerHTML = rows.length ? rows.map(r => `<tr class="${r.id === sessId ? "cur" : ""}">
+      <td>${esc((r.started || r.id).replace("T", " "))}</td><td class="src">${esc(r.source)}</td>
+      <td class="n">${fmtDur(r.duration_s)}</td><td class="n">${r.processed}</td><td class="n">${r.fps ?? "–"}</td>
+      <td class="n">${r.latency_p50 ?? "–"} / ${r.latency_p95 ?? "–"} ms</td>
+      <td class="n">${r.dropped}${r.drop_pct != null ? ` (${r.drop_pct}%)` : ""}</td>
+      <td title="${esc(r.error || "")}">${esc(r.error ? "error" : r.status)}</td></tr>`).join("")
+      : `<tr><td colspan="8">no sessions yet</td></tr>`;
+  } catch (e) {}
+}
+$("recentbtn").onclick = () => {
+  const open = $("recent").hidden;
+  $("recent").hidden = !open; $("recentbtn").setAttribute("aria-expanded", open);
+  $("recentbtn").textContent = open ? "Recent sessions ▾" : "Recent sessions ▸";
+  store.set("live.recent", open ? "1" : "0");
+  if (open) loadRecent();
+};
+if (store.get("live.recent") === "1") $("recentbtn").onclick();
+setInterval(() => { if (!$("recent").hidden && sess.status === "running") loadRecent(); }, 5000);
+setInterval(pollSession, 1000);
+pollSession();
+
 async function tick() {
   try {
     const r = await (await fetch("/frame.json", {cache: "no-store"})).json();
-    $("msg").textContent = r.error ? `Source error: ${r.error}` : (r.status && r.status !== "running" ? r.status : "");
-    showSource(r.source);
-    if (r.frame !== undefined && r.frame !== lastFrame) {
-      lastFrame = r.frame;
-      $("frame").textContent = r.frame;
-      $("lat").textContent = r.latency_ms.toFixed(0);
-      $("latbox").className = "stat" + (r.latency_ms > 100 ? " over" : "");
-      $("fps").textContent = r.fps ?? "–"; $("tfps").textContent = r.target_fps;
-      $("drop").textContent = r.dropped; $("person").textContent = r.person ? "yes" : "no";
-      const av = r.avatar;
-      $("avbox").hidden = !av || av.age_ms > 3000;      // shown while Blender's live link is following
-      if (av) $("av").textContent = `${av.frames_behind} frames behind · retarget ${av.retarget_ms.toFixed(0)} ms`;
-      loadFrame(r.frame);
-      drawSkeleton(r.solved); drawBars(r.ms || {});
+    $("msg").textContent = "";
+    if (r.status === "idle" || (r.session && r.session !== sessId)) {
+      if (r.status === "idle" && sessId) pollSession();      // stopped elsewhere (another tab, an agent)
+      if (r.session && r.session !== sessId) pollSession();  // started elsewhere
+    } else {
+      showSource(r.source);
+      if (r.frame !== undefined && r.frame !== lastFrame) {
+        lastFrame = r.frame;
+        $("frame").textContent = r.frame;
+        $("lat").textContent = r.latency_ms.toFixed(0);
+        $("latbox").className = "stat" + (r.latency_ms > 100 ? " over" : "");
+        $("fps").textContent = r.fps ?? "–"; $("tfps").textContent = r.target_fps;
+        $("drop").textContent = r.dropped; $("person").textContent = r.person ? "yes" : "no";
+        const av = r.avatar;
+        $("avbox").hidden = !av || av.age_ms > 3000;      // shown while Blender's live link is following
+        if (av) $("av").textContent = `${av.frames_behind} frames behind · retarget ${av.retarget_ms.toFixed(0)} ms`;
+        loadFrame(r.frame);
+        drawSkeleton(r.solved); drawBars(r.ms || {});
+      }
     }
   } catch (e) { $("msg").textContent = "Viewer lost the server: " + e; }
   setTimeout(tick, 80);
