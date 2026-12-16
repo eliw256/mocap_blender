@@ -390,8 +390,8 @@ def fuse_wholebody(trk, log=print):
     # leg joint marks a failed frame. On phone.mp4 such frames put an ankle at torso height
     # and moved the hips and elbows 60-140 px for one frame, which dropped the live avatar
     # 29 cm. Face points are left out of the test: on close-ups RTMW scores the eyes above
-    # 1 while they sit 5 px from MediaPipe. On failed frames MediaPipe stands alone for the
-    # body (the hands are separate).
+    # 1 while they sit 5 px from MediaPipe. A failed frame is dropped whole (body, face and
+    # hands), and MediaPipe stands alone for it.
     with np.errstate(invalid="ignore"):
         sc = rtm[:, RTM_LIMB0:RTM_BODY_N, 3]
         failed = np.nanmax(np.where(np.isnan(sc), -1, sc), axis=1) > 1.0
