@@ -1868,6 +1868,7 @@ def _cli(argv):
     lv.add_argument("--profile")
     lv.add_argument("--seconds", type=float, default=20)
     lv.add_argument("--render", help="render a still of the avatar at the end (PNG)")
+    lv.add_argument("--render-engine", default="BLENDER_WORKBENCH", help="e.g. BLENDER_EEVEE to see the textures")
     pr = sub.add_parser("profile")
     pr.add_argument("--out", required=True)
     sub.add_parser("report")
@@ -1888,7 +1889,7 @@ def _cli(argv):
         if args.render:
             sc = bpy.context.scene
             sc.frame_start = sc.frame_end = 1
-            setup_preview(link.arm, prof, os.path.abspath(args.render), (540, 960))
+            setup_preview(link.arm, prof, os.path.abspath(args.render), (540, 960), args.render_engine)
             if hasattr(sc.render.image_settings, "media_type"):     # Blender 4.5+: video vs image output
                 sc.render.image_settings.media_type = "IMAGE"
             sc.render.image_settings.file_format = "PNG"

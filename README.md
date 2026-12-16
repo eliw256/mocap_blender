@@ -730,6 +730,13 @@ While no session runs, `/frame.json` is `{"status": "idle"}`, `/window.npz` is 2
 `/frame.jpg` 503 and `/history.json` `[]`. Frame numbers carry on from one session to the
 next, so the Blender live link simply picks up the next session's frames.
 
+**A ready-to-drive avatar file.** `blender -b skip4D_Chibi_Base_MAMMAL_V1.2.1.blend --python
+blender/setup_live_avatar.py -- --out skip4D_Chibi_Live.blend` writes a copy with the
+textures in `blender/` packed in (body `Chibi_Base_color.png`, cheeks/hair
+`CheeksnHair_Master.png`, ears/tails `EarsnTails_MAMMAL.png`, colour + alpha), the Mocap
+panel filled in (profile, live server, folder), the ear/hair/tail armatures attached to
+the rig, the rig at rest and the 3D views in Material Preview. Open it, press Start Live.
+
 **The avatar, live, in Blender.** With the viewport running, open the avatar .blend,
 and in the Mocap tab press **Start Live** (Live server: `http://127.0.0.1:8770`). Blender
 fetches the last 3 s of solved frames whenever there is a new one (`/window.npz`), runs
