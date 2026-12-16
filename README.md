@@ -649,6 +649,15 @@ hands about half as often and cost more (a palm detector per side per frame); RT
 hands alone save the ~42 ms, are closer to SAM 3D Body in 2D, but their depth makes the
 solved 3D fingers much worse (`FrameTracker(hands=...)`, `mocap.live --hands`). Holistic stays.
 
+**Parallel trackers (live).** In the viewport the four expensive models (MediaPipe pose,
+RTMW3D, face, Holistic) run on threads at once; the ones that need to know where the body
+is use last frame's pose, and which-hand-is-which, the fallback hand crops and the
+camera-motion mask use this frame's after they finish (`FrameTracker(parallel=True)`;
+offline stays sequential and unchanged). 10 fps, 4 clips: tracking 178 -> 71 ms/frame
+(p95 ~120), same hands, RTMW3D's body within 0.6-7.5 px, faces found on 0-6% fewer
+frames. In the viewport (`dance`, 35 s): capture->solved 280 -> **181 ms**, 4.3 -> 7.2
+fps processed, dropped frames 57% -> 29% (`--sequential` for the old way).
+
 **Live viewport** (`python -m mocap.live`, then open http://localhost:8770): webcam 0 at
 10 fps (or `--video FILE --loop` played as a camera) -> trackers -> the zero-lag causal
 solver, always on the newest frame (frames that arrive while it is busy are dropped and

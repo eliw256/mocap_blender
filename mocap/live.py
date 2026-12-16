@@ -183,8 +183,8 @@ class Capture(threading.Thread):
 
 # ------------------------------------------------------------------ processing
 class Live:
-    def __init__(self, cap, fps, run_dir, window, hands="holistic"):
-        self.cap, self.fps, self.run_dir, self.hands = cap, fps, run_dir, hands
+    def __init__(self, cap, fps, run_dir, window, hands="holistic", parallel=True):
+        self.cap, self.fps, self.run_dir, self.hands, self.parallel = cap, fps, run_dir, hands, parallel
         self.window = window
         self.latest = {"status": "starting"}
         self.jpg = None
@@ -203,7 +203,7 @@ class Live:
             return
         W, H = self.cap.size
         # MediaPipe's GPU path fails on Linux here; for the hands choice see FrameTracker
-        tracker = FrameTracker(W, H, gpu=False, timing=True, hands=self.hands)
+        tracker = FrameTracker(W, H, gpu=False, timing=True, hands=self.hands, parallel=self.parallel)
         params.load({})
         solver = CausalSolver(window=self.window)
         static = {"fps": np.float64(self.fps), "size": np.array([W, H]), "src_size": np.array([W, H]),
@@ -238,6 +238,7 @@ class Live:
             emitted = solver.push(res, None)
             ms["solve"] = (time.perf_counter() - t1) * 1e3
             ms["total"] = (time.perf_counter() - t0) * 1e3
+            ms["tracking"] = (t1 - t0) * 1e3
             t_done = time.time()
             processed += 1
             if prev_done is not None:
@@ -347,6 +348,8 @@ def main():
     ap.add_argument("--hands", default="holistic", choices=["holistic", "none", "crops"],
                     help="MediaPipe hands: holistic (default), none = RTMW3D's hands only (saves ~42 ms, "
                          "but 3D finger curl is much further from offline), crops (slower, finds fewer)")
+    ap.add_argument("--sequential", action="store_true",
+                    help="run the trackers one after another (as offline) instead of on threads")
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--host", default="127.0.0.1")
     a = ap.parse_args()
@@ -356,7 +359,7 @@ def main():
     json.dump(vars(a), open(os.path.join(run_dir, "config.json"), "w"), indent=1)
     cap = Capture(a.camera, a.video, a.fps, a.max_side, a.loop)
     cap.start()
-    live = Live(cap, a.fps, run_dir, a.window, a.hands)
+    live = Live(cap, a.fps, run_dir, a.window, a.hands, not a.sequential)
     threading.Thread(target=live.run, daemon=True).start()
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(live))
     print(f"[live] http://{a.host}:{a.port}  (frames.json log: {run_dir})", flush=True)

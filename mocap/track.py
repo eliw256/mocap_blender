@@ -205,7 +205,7 @@ class FrameTracker:
     fields (the same as one row of a .track.npz); with timing=True, self.last_ms holds
     milliseconds per stage for it."""
 
-    def __init__(self, W, H, gpu, timing=False, hands="holistic"):
+    def __init__(self, W, H, gpu, timing=False, hands="holistic", parallel=False):
         """hands: where MediaPipe hands come from.
           "holistic"  Holistic first, wrist crops for what it misses (offline default).
           "crops"     wrist crops only. Measured at 10 fps on 6 clips: finds hands about
@@ -216,7 +216,9 @@ class FrameTracker:
                       SAM 3D Body's than MediaPipe's (0.24 vs 0.32), but its depth is poor:
                       the solved 3D finger curl moves far from the offline take (0.06-0.18
                       -> 0.32-0.42 on 4 of 5 clips). So Holistic stays the default, live too;
-                      its cost is better hidden by running it beside the body pose."""
+                      its cost is better hidden by running it beside the body pose.
+        parallel=True (live): the expensive models run on threads at once; crops that
+        need the body's position use last frame's. Offline stays sequential."""
         import mediapipe as mp
         if hands not in ("holistic", "crops", "none"):
             raise ValueError(f"hands must be holistic, crops or none, not {hands!r}")
@@ -247,6 +249,11 @@ class FrameTracker:
         self.prev_mask = None
         self.flow_scale = min(1.0, 480 / max(W, H))
         self.last_ms = {}
+        self.parallel = parallel
+        self.prev_pose = None
+        if parallel:
+            from concurrent.futures import ThreadPoolExecutor
+            self.pool = ThreadPoolExecutor(4, thread_name_prefix="track")
 
     @staticmethod
     def empty():
@@ -277,78 +284,68 @@ class FrameTracker:
         """A frame before the first tracked one: only for camera motion."""
         self.prev_gray = self._gray(frame)
 
-    def __call__(self, frame, t_ms):
-        mp = self.mp
-        self.last_ms = {}
-        t0 = time.perf_counter()
-        gray = self._gray(frame)
-        img = mp.Image(image_format=self.FMT, data=frame)
-        res = self.empty()
-
-        # ---- body
+    # ---- one helper per stage (the sequential and the parallel path share them)
+    def _pose(self, img, t_ms):
         pr = self.pose_lm.detect_for_video(img, t_ms)
-        pose_px = None
-        if pr.pose_landmarks:
-            lms = pr.pose_landmarks[0]
-            pose_px = np.array([[l.x * self.W, l.y * self.H, l.z * self.W, l.visibility or 0, l.presence or 0] for l in lms],
-                               np.float32)
-            res["pose_px"] = pose_px
-            res["pose_world"] = [[l.x, l.y, l.z] for l in pr.pose_world_landmarks[0]]
-        t0 = self._lap("mediapipe_pose", t0)
+        if not pr.pose_landmarks:
+            return None, None
+        lms = pr.pose_landmarks[0]
+        pose_px = np.array([[l.x * self.W, l.y * self.H, l.z * self.W, l.visibility or 0, l.presence or 0] for l in lms],
+                           np.float32)
+        return pose_px, [[l.x, l.y, l.z] for l in pr.pose_world_landmarks[0]]
 
-        # ---- whole body, second model
-        if self.wb3d is not None:
-            try:
-                r = self.wb3d(frame[..., :3], pose_px)
-            except Exception:
-                r = None              # a second opinion must never stop tracking
-            if r is not None:
-                res["rtm"] = r
-        t0 = self._lap("rtmw3d", t0)
+    def _rtm(self, frame, pose_px):
+        if self.wb3d is None:
+            return None
+        try:
+            return self.wb3d(frame[..., :3], pose_px)
+        except Exception:
+            return None              # a second opinion must never stop tracking
 
-        # ---- face (on a crop)
+    def _face(self, frame, pose_px, t_ms):
+        """Crop from last frame's face if there was one, else from pose_px."""
         box = _face_box(pose_px, self.prev_face)
         self.prev_face = None
-        if box is not None:
-            crop, (ox, oy, sc) = _crop(frame, *box, CROP_FACE)
-            fr = self.face_lm.detect_for_video(mp.Image(image_format=self.FMT, data=crop), t_ms)
-            if fr.face_landmarks:
-                f = np.array([[l.x, l.y, l.z] for l in fr.face_landmarks[0]], np.float32) * CROP_FACE
-                f[:, 0] = f[:, 0] * sc + ox
-                f[:, 1] = f[:, 1] * sc + oy
-                f[:, 2] *= sc
-                res["face_px"] = f
-                self.prev_face = f
-                bs = {c.category_name: c.score for c in fr.face_blendshapes[0]}
-                res["face_bs"] = [bs.get(k, 0.0) for k in ARKIT]
-                res["face_mat"] = np.array(fr.facial_transformation_matrixes[0], np.float32)
-        t0 = self._lap("face_crop", t0)
+        if box is None:
+            return None
+        crop, (ox, oy, sc) = _crop(frame, *box, CROP_FACE)
+        fr = self.face_lm.detect_for_video(self.mp.Image(image_format=self.FMT, data=crop), t_ms)
+        if not fr.face_landmarks:
+            return None
+        f = np.array([[l.x, l.y, l.z] for l in fr.face_landmarks[0]], np.float32) * CROP_FACE
+        f[:, 0] = f[:, 0] * sc + ox
+        f[:, 1] = f[:, 1] * sc + oy
+        f[:, 2] *= sc
+        self.prev_face = f
+        bs = {c.category_name: c.score for c in fr.face_blendshapes[0]}
+        return f, [bs.get(k, 0.0) for k in ARKIT], np.array(fr.facial_transformation_matrixes[0], np.float32)
 
-        # ---- hands, pass 1: Holistic. It finds hands from the body skeleton instead of
-        # a palm detector, so it copes far better with blurry or side-on hands.
-        got = [False, False]
-        if pose_px is not None and self.hands_mode == "holistic":
-            hr = self.holo.detect_for_video(img, t_ms)
-            sh = np.linalg.norm(pose_px[11, :2] - pose_px[12, :2]) + 1e-6
-            for lms, wl in ((hr.left_hand_landmarks, hr.left_hand_world_landmarks),
-                            (hr.right_hand_landmarks, hr.right_hand_world_landmarks)):
-                if not lms:
-                    continue
-                h = np.array([[l.x * self.W, l.y * self.H, l.z * self.W] for l in lms], np.float32)
-                # assign by distance to the body's wrists, not by the model's label
-                dists = [np.linalg.norm(h[0, :2] - pose_px[w, :2]) for w in (15, 16)]
-                side = int(np.argmin(dists))
-                if got[side] or dists[side] > 0.6 * sh:
-                    continue
-                got[side] = True
-                res["hand_px"][side] = h
-                res["hand_world"][side] = [[l.x, l.y, l.z] for l in wl]
-                res["hand_score"][side] = 1.0
-                self.prev_hand[side] = h
+    def _put_face(self, res, out):
+        if out is not None:
+            res["face_px"], res["face_bs"], res["face_mat"] = out
 
-        t0 = self._lap("hands_holistic", t0)
-        # ---- hands, pass 2: per-side crop + dedicated HandLandmarker for any hand
-        # Holistic missed.
+    def _holistic_assign(self, hr, pose_px, res, got):
+        """Holistic finds hands from the body skeleton instead of a palm detector, so it
+        copes far better with blurry or side-on hands. Sides come from the body's wrists."""
+        sh = np.linalg.norm(pose_px[11, :2] - pose_px[12, :2]) + 1e-6
+        for lms, wl in ((hr.left_hand_landmarks, hr.left_hand_world_landmarks),
+                        (hr.right_hand_landmarks, hr.right_hand_world_landmarks)):
+            if not lms:
+                continue
+            h = np.array([[l.x * self.W, l.y * self.H, l.z * self.W] for l in lms], np.float32)
+            # assign by distance to the body's wrists, not by the model's label
+            dists = [np.linalg.norm(h[0, :2] - pose_px[w, :2]) for w in (15, 16)]
+            side = int(np.argmin(dists))
+            if got[side] or dists[side] > 0.6 * sh:
+                continue
+            got[side] = True
+            res["hand_px"][side] = h
+            res["hand_world"][side] = [[l.x, l.y, l.z] for l in wl]
+            res["hand_score"][side] = 1.0
+            self.prev_hand[side] = h
+
+    def _hand_crops(self, frame, pose_px, t_ms, res, got):
+        """Per-side crop + dedicated HandLandmarker for any hand Holistic missed."""
         for side in (0, 1):
             if got[side] or self.hands_mode == "none":
                 continue
@@ -357,7 +354,7 @@ class FrameTracker:
             if box is None:
                 continue
             crop, (ox, oy, sc) = _crop(frame, *box, CROP_HAND)
-            hr = self.hands[side].detect_for_video(mp.Image(image_format=self.FMT, data=crop), t_ms)
+            hr = self.hands[side].detect_for_video(self.mp.Image(image_format=self.FMT, data=crop), t_ms)
             if not hr.hand_landmarks:
                 continue
             h = np.array([[l.x, l.y, l.z] for l in hr.hand_landmarks[0]], np.float32) * CROP_HAND
@@ -375,8 +372,8 @@ class FrameTracker:
             res["hand_score"][side] = hr.handedness[0][0].score if hr.handedness else 1.0
             self.prev_hand[side] = h
 
-        t0 = self._lap("hands_crop", t0)
-        # ---- camera motion: track background corners (person masked out)
+    def _flow(self, gray, pose_px, res):
+        """Camera motion: track background corners (person masked out)."""
         mask = np.full(gray.shape, 255, np.uint8)
         if pose_px is not None:
             pts = pose_px[pose_px[:, 4] > 0.3, :2] * self.flow_scale
@@ -400,10 +397,83 @@ class FrameTracker:
                         s = math.hypot(A[0, 0], A[1, 0])
                         res["cam"] = (A[0, 2] / self.flow_scale, A[1, 2] / self.flow_scale, math.log(s), 1)
         self.prev_gray, self.prev_mask = gray, mask
+
+    def __call__(self, frame, t_ms):
+        if self.parallel:
+            return self._call_parallel(frame, t_ms)
+        self.last_ms = {}
+        t0 = time.perf_counter()
+        gray = self._gray(frame)
+        img = self.mp.Image(image_format=self.FMT, data=frame)
+        res = self.empty()
+        pose_px, pose_world = self._pose(img, t_ms)
+        if pose_px is not None:
+            res["pose_px"], res["pose_world"] = pose_px, pose_world
+        t0 = self._lap("mediapipe_pose", t0)
+        r = self._rtm(frame, pose_px)
+        if r is not None:
+            res["rtm"] = r
+        t0 = self._lap("rtmw3d", t0)
+        self._put_face(res, self._face(frame, pose_px, t_ms))
+        t0 = self._lap("face_crop", t0)
+        got = [False, False]
+        if pose_px is not None and self.hands_mode == "holistic":
+            self._holistic_assign(self.holo.detect_for_video(img, t_ms), pose_px, res, got)
+        t0 = self._lap("hands_holistic", t0)
+        self._hand_crops(frame, pose_px, t_ms, res, got)
+        t0 = self._lap("hands_crop", t0)
+        self._flow(gray, pose_px, res)
         self._lap("camera_flow", t0)
         return res
 
+    def _call_parallel(self, frame, t_ms):
+        """Live: body pose, RTMW3D, face and Holistic start together. Those that need to
+        know where the body is (RTMW3D's box, the face crop when the face was lost) use
+        LAST frame's body; the steps that need this frame's (which Holistic hand is which
+        side, the fallback hand crops, the camera-motion mask) run after."""
+        self.last_ms = {}
+        clock = time.perf_counter
+        t0 = clock()
+        img = self.mp.Image(image_format=self.FMT, data=frame)
+        hint = self.prev_pose
+
+        def timed(name, fn, *a):
+            t = clock()
+            out = fn(*a)
+            if self.timing:
+                self.last_ms[name] = (clock() - t) * 1e3
+            return out
+        jobs = {"pose": self.pool.submit(timed, "mediapipe_pose", self._pose, img, t_ms),
+                "rtm": self.pool.submit(timed, "rtmw3d", self._rtm, frame, hint),
+                "face": self.pool.submit(timed, "face_crop", self._face, frame, hint, t_ms)}
+        if self.hands_mode == "holistic":
+            jobs["holo"] = self.pool.submit(timed, "hands_holistic", self.holo.detect_for_video, img, t_ms)
+        gray = self._gray(frame)
+        out = {k: f.result() for k, f in jobs.items()}
+        t1 = clock()
+        if self.timing:
+            self.last_ms["parallel_wall"] = (t1 - t0) * 1e3
+        res = self.empty()
+        pose_px, pose_world = out["pose"]
+        if pose_px is not None:
+            res["pose_px"], res["pose_world"] = pose_px, pose_world
+        self.prev_pose = pose_px
+        if out["rtm"] is not None:
+            res["rtm"] = out["rtm"]
+        self._put_face(res, out["face"])
+        got = [False, False]
+        if pose_px is not None and "holo" in out:
+            self._holistic_assign(out["holo"], pose_px, res, got)
+        t = clock()
+        self._hand_crops(frame, pose_px, t_ms, res, got)
+        t = self._lap("hands_crop", t)
+        self._flow(gray, pose_px, res)
+        self._lap("camera_flow", t)
+        return res
+
     def close(self):
+        if self.parallel:
+            self.pool.shutdown()
         for lm in (self.pose_lm, self.face_lm, self.hands[0], self.hands[1], self.holo):
             lm.close()
 
