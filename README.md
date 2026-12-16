@@ -735,7 +735,12 @@ blender/setup_live_avatar.py -- --out skip4D_Chibi_Live.blend` writes a copy wit
 textures in `blender/` packed in (body `Chibi_Base_color.png`, cheeks/hair
 `CheeksnHair_Master.png`, ears/tails `EarsnTails_MAMMAL.png`, colour + alpha), the Mocap
 panel filled in (profile, live server, folder), the ear/hair/tail armatures attached to
-the rig, the rig at rest and the 3D views in Material Preview. Open it, press Start Live.
+the rig, the rig at rest, and everything unused removed: the customization menu and the
+variants it hides (78 objects), zero-valued shape keys the profile doesn't drive (197 ->
+70 on the body), orphaned materials and images, and other add-ons' scene leftovers; the
+13 drivers on what stays are frozen first, so the avatar looks the same. It is built in
+a factory-settings file, so the UI is Blender's default layout, with the 3D view in
+Material Preview framed on the avatar. 11 MB -> 3.7 MB. Open it, press Start Live.
 
 **The avatar, live, in Blender.** With the viewport running, open the avatar .blend,
 and in the Mocap tab press **Start Live** (Live server: `http://127.0.0.1:8770`). Blender
