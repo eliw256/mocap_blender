@@ -4,8 +4,24 @@
     {
       "name": "label",
       "runtimeExecutable": ".venv/bin/python",
-      "runtimeArgs": ["-m", "mocap.label", "--port", "8765"],
+      "runtimeArgs": [
+        "-m",
+        "mocap.label",
+        "--port",
+        "8765"
+      ],
       "port": 8765
+    },
+    {
+      "name": "live",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": [
+        "-m",
+        "mocap.live",
+        "--port",
+        "8770"
+      ],
+      "port": 8770
     }
   ]
 }

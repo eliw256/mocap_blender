@@ -198,155 +198,153 @@ def _make_landmarkers(gpu: bool = True):
     return pose, face, hand(), hand(), holistic
 
 
-def _track_chunk(args):
-    """args: (path, max_side, start, count, gpu[, out_fps[, timing]]). out_fps reads the
-    video as a slower camera would deliver it; timing records ms per stage per frame in
-    out["_timing"] (mocap/profile_live.py)."""
-    path, max_side, start, count, gpu = args[:5]
-    out_fps = args[5] if len(args) > 5 else None
-    tm = {} if (len(args) > 6 and args[6]) else None
-    clock = time.perf_counter
+class FrameTracker:
+    """All per-frame trackers for one video stream, one frame at a time (offline chunks
+    and the live viewport share it). Frames are uint8 H x W x C at the tracking size,
+    C = self.channels (4 on a GPU delegate, else 3). __call__ returns that frame's
+    fields (the same as one row of a .track.npz); with timing=True, self.last_ms holds
+    milliseconds per stage for it."""
 
-    def lap(name, t0):
-        if tm is not None:
-            tm.setdefault(name, []).append((clock() - t0) * 1e3)
-        return clock()
-    import mediapipe as mp
-    info = probe(path)
-    W, H = info.scaled_size(max_side)
-    try:
-        pose_lm, face_lm, hand_l, hand_r, holo = _make_landmarkers(gpu)
-        if gpu:
-            # A GPU delegate can load fine and still fail on the first frame (common on
-            # Linux without a working EGL setup), so prove it on a blank frame first.
-            blank = mp.Image(image_format=mp.ImageFormat.SRGBA, data=np.zeros((256, 256, 4), np.uint8))
-            pose_lm.detect_for_video(blank, 0)       # real frames start at 1 ms (below),
-            holo.detect_for_video(blank, 0)          # so the same models are reused
-    except Exception:
-        gpu = False
-        pose_lm, face_lm, hand_l, hand_r, holo = _make_landmarkers(False)
-    try:
-        wb3d = WholeBody3D()
-    except Exception as e:                       # rtmlib missing: MediaPipe only
-        print(f"[track] RTMW3D unavailable ({e}); continuing with MediaPipe only")
-        wb3d = None
-    C = 4 if gpu else 3
-    FMT = mp.ImageFormat.SRGBA if gpu else mp.ImageFormat.SRGB
-    hands = (hand_l, hand_r)
-
-    n = count
-    out = {
-        "pose_px": np.full((n, 33, 5), np.nan, np.float32),   # x, y (px), z, visibility, presence
-        "pose_world": np.full((n, 33, 3), np.nan, np.float32),
-        "face_px": np.full((n, 478, 3), np.nan, np.float32),
-        "face_bs": np.full((n, len(ARKIT)), np.nan, np.float32),
-        "face_mat": np.full((n, 4, 4), np.nan, np.float32),
-        "hand_px": np.full((n, 2, 21, 3), np.nan, np.float32),
-        "hand_world": np.full((n, 2, 21, 3), np.nan, np.float32),
-        "hand_score": np.zeros((n, 2), np.float32),
-        "cam": np.zeros((n, 4), np.float32),                   # dx, dy, log-scale, valid
-        "rtm": np.full((n, 133, 4), np.nan, np.float32),       # RTMW3D: x, y (px), depth (m), score
-    }
-    prev_face = None
-    prev_hand = [None, None]
-    prev_gray = None
-    prev_mask = None
-    flow_scale = min(1.0, 480 / max(W, H))
-    t_ms = 0
-
-    # Decode one frame *before* the chunk so camera motion at the boundary is known.
-    pre = 1 if start > 0 else 0
-    fps_in = out_fps or info.fps
-    frames_it = read_frames(info, max_side, start - pre, count + pre, channels=C, out_fps=out_fps)
-    while True:
-        t0 = clock()
+    def __init__(self, W, H, gpu, timing=False):
+        import mediapipe as mp
+        self.mp, self.W, self.H, self.timing = mp, W, H, timing
         try:
-            fi, frame = next(frames_it)
-        except StopIteration:
-            break
-        li = fi - start
-        gray = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_RGBA2GRAY if C == 4 else cv2.COLOR_RGB2GRAY), None, fx=flow_scale, fy=flow_scale,
-                          interpolation=cv2.INTER_AREA)
-        if li < 0:
-            prev_gray = gray
-            continue
-        t_ms = int(round(fi * 1000.0 / fps_in)) + 1  # strictly increasing; 0 is the GPU self-test
-        img = mp.Image(image_format=FMT, data=frame)
-        t0 = lap("decode", t0)
+            self.pose_lm, self.face_lm, hand_l, hand_r, self.holo = _make_landmarkers(gpu)
+            if gpu:
+                # A GPU delegate can load fine and still fail on the first frame (common on
+                # Linux without a working EGL setup), so prove it on a blank frame first.
+                blank = mp.Image(image_format=mp.ImageFormat.SRGBA, data=np.zeros((256, 256, 4), np.uint8))
+                self.pose_lm.detect_for_video(blank, 0)       # real frames start at 1 ms,
+                self.holo.detect_for_video(blank, 0)          # so the same models are reused
+        except Exception:
+            gpu = False
+            self.pose_lm, self.face_lm, hand_l, hand_r, self.holo = _make_landmarkers(False)
+        try:
+            self.wb3d = WholeBody3D()
+        except Exception as e:                       # rtmlib missing: MediaPipe only
+            print(f"[track] RTMW3D unavailable ({e}); continuing with MediaPipe only")
+            self.wb3d = None
+        self.gpu = gpu
+        self.channels = 4 if gpu else 3
+        self.FMT = mp.ImageFormat.SRGBA if gpu else mp.ImageFormat.SRGB
+        self.hands = (hand_l, hand_r)
+        self.prev_face = None
+        self.prev_hand = [None, None]
+        self.prev_gray = None
+        self.prev_mask = None
+        self.flow_scale = min(1.0, 480 / max(W, H))
+        self.last_ms = {}
+
+    @staticmethod
+    def empty():
+        return {
+            "pose_px": np.full((33, 5), np.nan, np.float32),   # x, y (px), z, visibility, presence
+            "pose_world": np.full((33, 3), np.nan, np.float32),
+            "face_px": np.full((478, 3), np.nan, np.float32),
+            "face_bs": np.full((len(ARKIT),), np.nan, np.float32),
+            "face_mat": np.full((4, 4), np.nan, np.float32),
+            "hand_px": np.full((2, 21, 3), np.nan, np.float32),
+            "hand_world": np.full((2, 21, 3), np.nan, np.float32),
+            "hand_score": np.zeros((2,), np.float32),
+            "cam": np.zeros((4,), np.float32),                   # dx, dy, log-scale, valid
+            "rtm": np.full((133, 4), np.nan, np.float32),       # RTMW3D: x, y (px), depth (m), score
+        }
+
+    def _lap(self, name, t0):
+        now = time.perf_counter()
+        if self.timing:
+            self.last_ms[name] = (now - t0) * 1e3
+        return now
+
+    def _gray(self, frame):
+        return cv2.resize(cv2.cvtColor(frame, cv2.COLOR_RGBA2GRAY if self.channels == 4 else cv2.COLOR_RGB2GRAY),
+                          None, fx=self.flow_scale, fy=self.flow_scale, interpolation=cv2.INTER_AREA)
+
+    def prime(self, frame):
+        """A frame before the first tracked one: only for camera motion."""
+        self.prev_gray = self._gray(frame)
+
+    def __call__(self, frame, t_ms):
+        mp = self.mp
+        self.last_ms = {}
+        t0 = time.perf_counter()
+        gray = self._gray(frame)
+        img = mp.Image(image_format=self.FMT, data=frame)
+        res = self.empty()
 
         # ---- body
-        pr = pose_lm.detect_for_video(img, t_ms)
+        pr = self.pose_lm.detect_for_video(img, t_ms)
         pose_px = None
         if pr.pose_landmarks:
             lms = pr.pose_landmarks[0]
-            pose_px = np.array([[l.x * W, l.y * H, l.z * W, l.visibility or 0, l.presence or 0] for l in lms],
+            pose_px = np.array([[l.x * self.W, l.y * self.H, l.z * self.W, l.visibility or 0, l.presence or 0] for l in lms],
                                np.float32)
-            out["pose_px"][li] = pose_px
-            out["pose_world"][li] = [[l.x, l.y, l.z] for l in pr.pose_world_landmarks[0]]
-        t0 = lap("mediapipe_pose", t0)
+            res["pose_px"] = pose_px
+            res["pose_world"] = [[l.x, l.y, l.z] for l in pr.pose_world_landmarks[0]]
+        t0 = self._lap("mediapipe_pose", t0)
 
         # ---- whole body, second model
-        if wb3d is not None:
+        if self.wb3d is not None:
             try:
-                r = wb3d(frame[..., :3], pose_px)
+                r = self.wb3d(frame[..., :3], pose_px)
             except Exception:
                 r = None              # a second opinion must never stop tracking
             if r is not None:
-                out["rtm"][li] = r
-        t0 = lap("rtmw3d", t0)
+                res["rtm"] = r
+        t0 = self._lap("rtmw3d", t0)
 
         # ---- face (on a crop)
-        box = _face_box(pose_px, prev_face)
-        prev_face = None
+        box = _face_box(pose_px, self.prev_face)
+        self.prev_face = None
         if box is not None:
             crop, (ox, oy, sc) = _crop(frame, *box, CROP_FACE)
-            fr = face_lm.detect_for_video(mp.Image(image_format=FMT, data=crop), t_ms)
+            fr = self.face_lm.detect_for_video(mp.Image(image_format=self.FMT, data=crop), t_ms)
             if fr.face_landmarks:
                 f = np.array([[l.x, l.y, l.z] for l in fr.face_landmarks[0]], np.float32) * CROP_FACE
                 f[:, 0] = f[:, 0] * sc + ox
                 f[:, 1] = f[:, 1] * sc + oy
                 f[:, 2] *= sc
-                out["face_px"][li] = f
-                prev_face = f
+                res["face_px"] = f
+                self.prev_face = f
                 bs = {c.category_name: c.score for c in fr.face_blendshapes[0]}
-                out["face_bs"][li] = [bs.get(k, 0.0) for k in ARKIT]
-                out["face_mat"][li] = np.array(fr.facial_transformation_matrixes[0], np.float32)
-        t0 = lap("face_crop", t0)
+                res["face_bs"] = [bs.get(k, 0.0) for k in ARKIT]
+                res["face_mat"] = np.array(fr.facial_transformation_matrixes[0], np.float32)
+        t0 = self._lap("face_crop", t0)
 
         # ---- hands, pass 1: Holistic. It finds hands from the body skeleton instead of
         # a palm detector, so it copes far better with blurry or side-on hands.
         got = [False, False]
         if pose_px is not None:
-            hr = holo.detect_for_video(img, t_ms)
+            hr = self.holo.detect_for_video(img, t_ms)
             sh = np.linalg.norm(pose_px[11, :2] - pose_px[12, :2]) + 1e-6
             for lms, wl in ((hr.left_hand_landmarks, hr.left_hand_world_landmarks),
                             (hr.right_hand_landmarks, hr.right_hand_world_landmarks)):
                 if not lms:
                     continue
-                h = np.array([[l.x * W, l.y * H, l.z * W] for l in lms], np.float32)
+                h = np.array([[l.x * self.W, l.y * self.H, l.z * self.W] for l in lms], np.float32)
                 # assign by distance to the body's wrists, not by the model's label
                 dists = [np.linalg.norm(h[0, :2] - pose_px[w, :2]) for w in (15, 16)]
                 side = int(np.argmin(dists))
                 if got[side] or dists[side] > 0.6 * sh:
                     continue
                 got[side] = True
-                out["hand_px"][li, side] = h
-                out["hand_world"][li, side] = [[l.x, l.y, l.z] for l in wl]
-                out["hand_score"][li, side] = 1.0
-                prev_hand[side] = h
+                res["hand_px"][side] = h
+                res["hand_world"][side] = [[l.x, l.y, l.z] for l in wl]
+                res["hand_score"][side] = 1.0
+                self.prev_hand[side] = h
 
-        t0 = lap("hands_holistic", t0)
+        t0 = self._lap("hands_holistic", t0)
         # ---- hands, pass 2: per-side crop + dedicated HandLandmarker for any hand
         # Holistic missed.
         for side in (0, 1):
             if got[side]:
                 continue
-            box = _hand_box(pose_px, side, prev_hand[side])
-            prev_hand[side] = None
+            box = _hand_box(pose_px, side, self.prev_hand[side])
+            self.prev_hand[side] = None
             if box is None:
                 continue
             crop, (ox, oy, sc) = _crop(frame, *box, CROP_HAND)
-            hr = hands[side].detect_for_video(mp.Image(image_format=FMT, data=crop), t_ms)
+            hr = self.hands[side].detect_for_video(mp.Image(image_format=self.FMT, data=crop), t_ms)
             if not hr.hand_landmarks:
                 continue
             h = np.array([[l.x, l.y, l.z] for l in hr.hand_landmarks[0]], np.float32) * CROP_HAND
@@ -359,16 +357,16 @@ def _track_chunk(args):
                 sh = np.linalg.norm(pose_px[11, :2] - pose_px[12, :2]) + 1e-6
                 if np.linalg.norm(h[0, :2] - pose_px[wi, :2]) > 0.6 * sh:
                     continue
-            out["hand_px"][li, side] = h
-            out["hand_world"][li, side] = [[l.x, l.y, l.z] for l in hr.hand_world_landmarks[0]]
-            out["hand_score"][li, side] = hr.handedness[0][0].score if hr.handedness else 1.0
-            prev_hand[side] = h
+            res["hand_px"][side] = h
+            res["hand_world"][side] = [[l.x, l.y, l.z] for l in hr.hand_world_landmarks[0]]
+            res["hand_score"][side] = hr.handedness[0][0].score if hr.handedness else 1.0
+            self.prev_hand[side] = h
 
-        t0 = lap("hands_crop", t0)
+        t0 = self._lap("hands_crop", t0)
         # ---- camera motion: track background corners (person masked out)
         mask = np.full(gray.shape, 255, np.uint8)
         if pose_px is not None:
-            pts = pose_px[pose_px[:, 4] > 0.3, :2] * flow_scale
+            pts = pose_px[pose_px[:, 4] > 0.3, :2] * self.flow_scale
             if len(pts):
                 lo, hi = pts.min(0), pts.max(0)
                 pad = (hi - lo) * 0.25 + 10
@@ -376,26 +374,67 @@ def _track_chunk(args):
                 x1, y1 = (hi + pad).astype(int)
                 mask[y0:y1, x0:x1] = 0
                 mask[y0:, x0:x1] = 0  # legs/feet often below the last confident point
-        if prev_gray is not None:
-            m = prev_mask if prev_mask is not None else mask
-            p0 = cv2.goodFeaturesToTrack(prev_gray, 300, 0.01, 8, mask=m)
+        if self.prev_gray is not None:
+            m = self.prev_mask if self.prev_mask is not None else mask
+            p0 = cv2.goodFeaturesToTrack(self.prev_gray, 300, 0.01, 8, mask=m)
             if p0 is not None and len(p0) >= 12:
-                p1, st, _ = cv2.calcOpticalFlowPyrLK(prev_gray, gray, p0, None, winSize=(21, 21), maxLevel=3)
+                p1, st, _ = cv2.calcOpticalFlowPyrLK(self.prev_gray, gray, p0, None, winSize=(21, 21), maxLevel=3)
                 good = st.ravel() == 1
                 if good.sum() >= 10:
                     A, inl = cv2.estimateAffinePartial2D(p0[good], p1[good], method=cv2.RANSAC,
                                                          ransacReprojThreshold=1.5)
                     if A is not None and inl is not None and inl.sum() >= 8:
                         s = math.hypot(A[0, 0], A[1, 0])
-                        out["cam"][li] = (A[0, 2] / flow_scale, A[1, 2] / flow_scale, math.log(s), 1)
-        prev_gray, prev_mask = gray, mask
-        lap("camera_flow", t0)
+                        res["cam"] = (A[0, 2] / self.flow_scale, A[1, 2] / self.flow_scale, math.log(s), 1)
+        self.prev_gray, self.prev_mask = gray, mask
+        self._lap("camera_flow", t0)
+        return res
 
-    for lm in (pose_lm, face_lm, hand_l, hand_r, holo):
-        lm.close()
-    if tm is not None:
+    def close(self):
+        for lm in (self.pose_lm, self.face_lm, self.hands[0], self.hands[1], self.holo):
+            lm.close()
+
+
+def _track_chunk(args):
+    """args: (path, max_side, start, count, gpu[, out_fps[, timing]]). out_fps reads the
+    video as a slower camera would deliver it; timing records ms per stage per frame in
+    out["_timing"] (mocap/profile_live.py)."""
+    path, max_side, start, count, gpu = args[:5]
+    out_fps = args[5] if len(args) > 5 else None
+    timing = len(args) > 6 and bool(args[6])
+    info = probe(path)
+    W, H = info.scaled_size(max_side)
+    ft = FrameTracker(W, H, gpu, timing)
+    n = count
+    out = {k: np.repeat(v[None], n, 0) for k, v in FrameTracker.empty().items()}
+    tm = {}
+    # Decode one frame *before* the chunk so camera motion at the boundary is known.
+    pre = 1 if start > 0 else 0
+    fps_in = out_fps or info.fps
+    frames_it = read_frames(info, max_side, start - pre, count + pre, channels=ft.channels, out_fps=out_fps)
+    while True:
+        t0 = time.perf_counter()
+        try:
+            fi, frame = next(frames_it)
+        except StopIteration:
+            break
+        li = fi - start
+        if li < 0:
+            ft.prime(frame)
+            continue
+        decode_ms = (time.perf_counter() - t0) * 1e3
+        t_ms = int(round(fi * 1000.0 / fps_in)) + 1  # strictly increasing; 0 is the GPU self-test
+        res = ft(frame, t_ms)
+        for k, v in res.items():
+            out[k][li] = v
+        if timing:
+            tm.setdefault("decode", []).append(decode_ms)
+            for k, v in ft.last_ms.items():
+                tm.setdefault(k, []).append(v)
+    ft.close()
+    if timing:
         out["_timing"] = tm
-        out["_gpu"] = gpu
+        out["_gpu"] = ft.gpu
     return start, out
 
 

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mocap live</title>
+<style>
+  :root { --bg:#f6f6f4; --panel:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e3e3de; --bone:#1d1d1b;
+          --accent:#d9480f; --ok:#2b8a3e; --bar:#c5c5bd; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --panel:#1f1f1d; --ink:#ecece8; --mute:#9a9a93; --line:#33332f; --bone:#ecece8;
+            --accent:#ff8a4c; --ok:#69db7c; --bar:#4a4a44; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, sans-serif; }
+  header { display:flex; gap:24px; align-items:baseline; flex-wrap:wrap; padding:14px 16px 6px; }
+  h1 { font-size:18px; margin:0; }
+  .stat { color:var(--mute); } .stat b { color:var(--ink); font-variant-numeric: tabular-nums; }
+  .over b { color:var(--accent); }
+  main { display:grid; grid-template-columns: minmax(0,3fr) minmax(0,2fr); gap:12px; padding:8px 16px 16px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; min-width:0; }
+  .panel h2 { font-size:13px; font-weight:600; margin:0 0 8px; color:var(--mute); }
+  #cam { width:100%; height:auto; display:block; border-radius:4px; background:#000; min-height:120px; }
+  canvas { width:100%; display:block; }
+  .bars { display:grid; grid-template-columns: 110px 1fr 52px; gap:4px 8px; align-items:center; }
+  .bars .track { height:10px; background:var(--line); border-radius:3px; position:relative; overflow:hidden; }
+  .bars .fill { position:absolute; left:0; top:0; bottom:0; background:var(--bar); }
+  .bars .num { text-align:right; font-variant-numeric: tabular-nums; }
+  .budget { position:relative; height:16px; margin-top:6px; color:var(--mute); font-size:12px; }
+  #msg { color:var(--accent); padding:0 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mocap live</h1>
+  <span class="stat">frame <b id="frame">–</b></span>
+  <span class="stat" id="latbox">capture → solved <b id="lat">–</b> ms</span>
+  <span class="stat">processed <b id="fps">–</b> fps (camera <b id="tfps">–</b>)</span>
+  <span class="stat">dropped <b id="drop">–</b></span>
+  <span class="stat">person <b id="person">–</b></span>
+</header>
+<div id="msg"></div>
+<main>
+  <section class="panel"><h2>Camera + tracked 2D</h2><img id="cam" alt="Newest camera frame with the tracked body overlaid"></section>
+  <section class="panel">
+    <h2>Solved skeleton (zero-lag): front · side</h2>
+    <canvas id="skel" width="640" height="420" aria-label="Solved 3D skeleton, front and side views"></canvas>
+    <h2 style="margin-top:12px">Milliseconds per stage, this frame (budget 100 ms)</h2>
+    <div class="bars" id="bars"></div>
+  </section>
+</main>
+<script>
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],
+               [27,31],[28,32],[27,29],[28,30],[15,19],[16,20],[15,17],[16,18],[15,21],[16,22],[0,11],[0,12]];
+const STAGES = ["mediapipe_pose","rtmw3d","face_crop","hands_holistic","hands_crop","camera_flow","solve"];
+const $ = id => document.getElementById(id);
+let lastFrame = -1;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function drawSkeleton(s) {
+  const c = $("skel"), g = c.getContext("2d");
+  g.clearRect(0, 0, c.width, c.height);
+  g.strokeStyle = css("--line"); g.lineWidth = 1;
+  g.beginPath(); g.moveTo(c.width / 2, 10); g.lineTo(c.width / 2, c.height - 10); g.stroke();
+  g.fillStyle = css("--mute"); g.font = "12px system-ui";
+  g.fillText("front", 10, 18); g.fillText("side (camera on the left)", c.width / 2 + 10, 18);
+  if (!s) { g.fillText("solver warming up…", 10, 40); return; }
+  const J = s.joints, hip = [(J[23][0]+J[24][0])/2, (J[23][1]+J[24][1])/2, (J[23][2]+J[24][2])/2];
+  const k = 150, cy = c.height * 0.58;
+  const views = [[c.width / 4, p => [p[0] - hip[0], p[2] - hip[2]]],
+                 [3 * c.width / 4, p => [p[1] - hip[1], p[2] - hip[2]]]];
+  for (const [cx, proj] of views) {
+    g.strokeStyle = css("--bone"); g.lineWidth = 3; g.lineCap = "round";
+    for (const [a, b] of BONES) {
+      const pa = proj(J[a]), pb = proj(J[b]);
+      g.globalAlpha = 0.35 + 0.65 * Math.min(s.joint_conf[a], s.joint_conf[b], 1);
+      g.beginPath(); g.moveTo(cx + k * pa[0], cy - k * pa[1]); g.lineTo(cx + k * pb[0], cy - k * pb[1]); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+}
+
+function drawBars(ms) {
+  const el = $("bars"); el.innerHTML = "";
+  for (const st of STAGES) {
+    const v = ms[st] ?? 0;
+    el.insertAdjacentHTML("beforeend",
+      `<span>${st.replace("_", " ")}</span><span class="track"><span class="fill" style="width:${Math.min(100, v)}%"></span></span><span class="num">${v.toFixed(0)}</span>`);
+  }
+  el.insertAdjacentHTML("beforeend",
+    `<b>total</b><span class="track"><span class="fill" style="width:${Math.min(100, ms.total ?? 0)}%;background:${(ms.total ?? 0) > 100 ? css("--accent") : css("--ok")}"></span></span><b class="num">${(ms.total ?? 0).toFixed(0)}</b>`);
+}
+
+// double-buffered camera image: load the next frame off-screen, swap when ready (no flicker)
+let loading = false;
+function loadFrame(f) {
+  if (loading) return;                      // the previous frame is still downloading: skip this one
+  loading = true;
+  const im = new Image();
+  im.onload = () => { $("cam").src = im.src; loading = false; };
+  im.onerror = () => { loading = false; };
+  im.src = "/frame.jpg?f=" + f;
+}
+
+async function tick() {
+  try {
+    const r = await (await fetch("/frame.json", {cache: "no-store"})).json();
+    $("msg").textContent = r.error ? `Source error: ${r.error}` : (r.status && r.status !== "running" ? r.status : "");
+    if (r.frame !== undefined && r.frame !== lastFrame) {
+      lastFrame = r.frame;
+      $("frame").textContent = r.frame;
+      $("lat").textContent = r.latency_ms.toFixed(0);
+      $("latbox").className = "stat" + (r.latency_ms > 100 ? " over" : "");
+      $("fps").textContent = r.fps ?? "–"; $("tfps").textContent = r.target_fps;
+      $("drop").textContent = r.dropped; $("person").textContent = r.person ? "yes" : "no";
+      loadFrame(r.frame);
+      drawSkeleton(r.solved); drawBars(r.ms || {});
+    }
+  } catch (e) { $("msg").textContent = "Viewer lost the server: " + e; }
+  setTimeout(tick, 80);
+}
+tick();
+</script>
+</body>
+</html>

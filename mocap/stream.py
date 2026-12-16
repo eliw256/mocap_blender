@@ -138,6 +138,7 @@ class WindowResolve(LiveSolver):
         self.L = int(round(self.lag_s * fps))
         self.min_n = max(self.L + 1, int(round(self.min_s * fps)), 8)
         self.frames, self.sams = [], []
+        self.base = 0                  # absolute index of self.frames[0] (old frames are trimmed)
         self.next_emit = None          # next frame index to commit to
         self.last_root = None
         self.last = None               # (start index, solved window) of the latest solve
@@ -145,16 +146,17 @@ class WindowResolve(LiveSolver):
 
     def _solve(self):
         t = len(self.frames)
-        s = max(0, t - self.W)
-        trk = {k: np.stack([f[k] for f in self.frames[s:]]) for k in self.frames[0]}
+        sl = max(0, t - self.W)                 # window start in self.frames
+        s = self.base + sl                      # ... as an absolute frame index
+        trk = {k: np.stack([f[k] for f in self.frames[sl:]]) for k in self.frames[0]}
         trk.update(self.static)
         trk["fps"] = np.float64(self.fps)
         sam = None
-        got = [f for f in self.sams[s:] if f is not None]
+        got = [f for f in self.sams[sl:] if f is not None]
         if got:                                  # every frame, or sparse anchors that have arrived
             blank = {k: (np.zeros_like(v) if k == "valid" else np.full_like(v, np.nan, dtype=np.float64))
                      for k, v in got[0].items()}
-            sam = {k: np.stack([(f if f is not None else blank)[k] for f in self.sams[s:]]) for k in got[0]}
+            sam = {k: np.stack([(f if f is not None else blank)[k] for f in self.sams[sl:]]) for k in got[0]}
             sam["size"] = self.static["_sam_size"]
         trk.pop("_sam_size", None)
         out = solve_arrays(trk, sam, log=_quiet, audio=False)
@@ -180,13 +182,17 @@ class WindowResolve(LiveSolver):
 
     def sam_arrive(self, k, sam):
         """A SAM 3D Body result for frame k, arriving late (it ran in the background)."""
-        if 0 <= k < len(self.sams):
-            self.sams[k] = sam
+        if 0 <= k - self.base < len(self.sams):
+            self.sams[k - self.base] = sam
 
     def push(self, frame, sam):
         self.frames.append(frame)
         self.sams.append(sam)
-        t = len(self.frames) - 1
+        if len(self.frames) > 4 * self.W + self.L:          # a live session can run for hours
+            drop = len(self.frames) - 2 * self.W - self.L
+            del self.frames[:drop], self.sams[:drop]
+            self.base += drop
+        t = self.base + len(self.frames) - 1
         if len(self.frames) < self.min_n:
             return []
         self._solve()
@@ -195,7 +201,7 @@ class WindowResolve(LiveSolver):
         return self._emit(t - self.L)
 
     def flush(self):
-        return self._emit(len(self.frames) - 1) if self.last else []
+        return self._emit(self.base + len(self.frames) - 1) if self.last else []
 
     def take_static(self):
         return self._static_out

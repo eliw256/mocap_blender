@@ -643,6 +643,17 @@ only need the frame (and last frame's crops), so on separate threads the critica
 the slowest of them, not the sum. SAM 3D Body in the background costs RTMW3D 27 ms of
 GPU contention.
 
+**Live viewport** (`python -m mocap.live`, then open http://localhost:8770): webcam 0 at
+10 fps (or `--video FILE --loop` played as a camera) -> trackers -> the zero-lag causal
+solver, always on the newest frame (frames that arrive while it is busy are dropped and
+counted). The page shows the camera with the tracked 2D overlay, the solved skeleton
+from the front and side, and ms per stage against the 100 ms budget. The same data is
+there for agents and scripts: `GET /frame.json` (newest frame: timings, capture-to-solved
+latency, drops, 2D pose, solved joints, contacts), `GET /frame.jpg` (overlay image),
+`GET /history.json?n=50`, and every frame in `reviews/live/<run>/frames.jsonl`. Today it
+processes ~4-5 fps with ~300 ms capture-to-solved on the 2070 (the profile above), and
+the avatar retarget isn't in the loop yet.
+
 `mocap/stream_tune.py` tunes solver parameters for the live path at zero lag on sk_cost
 (train/validation split by performer). `mocap/sam_lite.py` is a negative result kept as a starting point: a
 per-frame MLP trained to predict SAM 3D Body from the trackers did no better than
@@ -665,6 +676,7 @@ To add a solver, subclass `LiveSolver` in `mocap/stream.py` and register it in `
 | `mocap/tune.py` | overnight parameter search and morning report |
 | `mocap/stream.py` | stream-replay harness: live (causal) solvers scored against the offline take |
 | `mocap/profile_live.py` | ms per stage of the live path at the stream's frame rate |
+| `mocap/live.py`, `mocap/live_viewer.html` | live viewport: camera -> trackers -> causal solver, in a browser and as JSON |
 | `mocap/glitch_check.py` | Gemma filmstrip glitch check (second opinion only) |
 | `mocap/label.py`, `mocap/label_ui.html` | glitch-marking page and the marks-vs-judge/Gemma report |
 | `mocap/gemma_review.py` | earlier Gemma pose-comparison reviewer (kept for reference; its control check shows it isn't reliable) |
