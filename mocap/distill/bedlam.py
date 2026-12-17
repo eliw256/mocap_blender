@@ -200,6 +200,27 @@ def build_scene(scene_dir, lab):
     return path
 
 
+def labels_mm(scene_dir):
+    """labels.npz as memory-mapped .npy files (written once to scene_dir/labels_mm/), so loader
+    workers share one copy through the page cache instead of each holding all 5 M rows; plus
+    valid rows grouped by sequence: vrows[voff[i]:voff[i+1]] are sequence vseq[i]'s valid rows."""
+    d = os.path.join(scene_dir, "labels_mm")
+    if not os.path.exists(os.path.join(d, "voff.npy")):
+        os.makedirs(d, exist_ok=True)
+        with np.load(os.path.join(scene_dir, "labels.npz")) as z:
+            for k in z.files:
+                np.save(os.path.join(d, k + ".npy"), z[k])
+            v = np.flatnonzero(z["valid"])
+            seq = z["seq"][v]
+        order = np.argsort(seq, kind="stable")
+        v, seq = v[order], seq[order]
+        starts = np.r_[0, np.flatnonzero(np.diff(seq)) + 1]
+        np.save(os.path.join(d, "vrows.npy"), v.astype(np.int64))
+        np.save(os.path.join(d, "vseq.npy"), seq[starts].astype(np.int64))
+        np.save(os.path.join(d, "voff.npy"), np.r_[starts, len(v)].astype(np.int64))
+    return {f[:-4]: np.load(os.path.join(d, f), mmap_mode="r") for f in os.listdir(d) if f.endswith(".npy")}
+
+
 def read_clip(scene_dir, seq_name, rotate, last=None, threads=0):
     """Frames 0..last (default: all) of one video, upright, RGB. The MP4s have one keyframe, so
     any frame costs decoding from the start; stop at the last one needed. threads: FFmpeg decode
