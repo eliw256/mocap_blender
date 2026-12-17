@@ -185,6 +185,7 @@ def main(argv=None):
         log.flush()
         print(json.dumps(rec), flush=True)
 
+    cv2.setNumThreads(1)
     torch.manual_seed(0)
     m = S.Student("dinov2_vitb14", dropout=0.1).cuda().train()
     head = [p for n, p in m.named_parameters() if not n.startswith("bb.")]
@@ -213,8 +214,11 @@ def main(argv=None):
     val = val_set(a.val_per_scene, os.path.join(RUNS, f"val_cache_{a.val_per_scene}.npz"))
     write({"event": "start", "step": step, "train_scenes": len(scenes("train")), "val_scenes": scenes("val"),
            "val_crops": len(val[0]), "args": vars(a)})
+    # spawn, not fork: the parent has run OpenCV/FFmpeg decode threads (validation set) and CUDA, and
+    # forked workers inherited a held lock and slept forever (dec17_short, first launch)
     dl = torch.utils.data.DataLoader(TrainStream(buffer=a.buffer), batch_size=a.batch, num_workers=a.workers,
-                                     collate_fn=collate, prefetch_factor=2, persistent_workers=True)
+                                     collate_fn=collate, prefetch_factor=2, persistent_workers=True,
+                                     multiprocessing_context="spawn")
     it = iter(dl)
     t0, seen, acc, n_acc, wait = time.time(), 0, 0.0, 0, 0.0
     while step < a.steps and not stop["now"]:
