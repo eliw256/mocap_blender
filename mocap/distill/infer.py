@@ -29,22 +29,27 @@ def boxes(px, size, W, H):
     p[..., 0] *= W / size[0]
     p[..., 1] *= H / size[1]
     conf = SV.joint_confidence(px, size)
-    out = []
+    out, last = [], (np.array([W / 2, H / 2]), float(min(W, H)))
     for f in range(len(p)):
         ok = conf[f, :33] > 0.5
         q = p[f, :33][ok] if ok.sum() >= 4 else p[f, :33][np.isfinite(p[f, :33, 0])]
-        lo, hi = np.nanmin(q[:, :2], 0), np.nanmax(q[:, :2], 0)
-        out.append(((lo + hi) / 2, float(np.max(hi - lo)) * 1.2))
+        if len(q) >= 2:                                 # no person tracked: hold the last box
+            lo, hi = np.nanmin(q[:, :2], 0), np.nanmax(q[:, :2], 0)
+            if np.max(hi - lo) > 1:
+                last = ((lo + hi) / 2, float(np.max(hi - lo)) * 1.2)
+        out.append(last)
     return out
 
 
-def predict(ckpt, clip, bs=16):
+def predict(ckpt, clip, bs=16, model=None):
     trk = np.load(os.path.join(ROOT, "takes", clip + ".track.npz"))
     info = probe(os.path.join(STOCK, clip + ".mp4"))
     W, H = info.scaled_size(1280)
     bx = boxes(trk["pose_px"], [float(v) for v in trk["size"]], W, H)
-    m = S.Student("dinov2_vitb14", dropout=0.1).cuda().eval()
-    m.load_state_dict(torch.load(ckpt, map_location="cuda")["model"])
+    m = model
+    if m is None:
+        m = S.Student("dinov2_vitb14", dropout=0.1).cuda().eval()
+        m.load_state_dict(torch.load(ckpt, map_location="cuda")["model"])
     P3, crops = [], []
 
     def flush():
