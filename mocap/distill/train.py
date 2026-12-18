@@ -102,6 +102,60 @@ class TrainStream(torch.utils.data.IterableDataset):
                 yield buf.pop(int(rng.integers(len(buf))))
 
 
+def build_pass(path, stride, k, seed=0):
+    """One pass: in every training sequence, the valid rows on every `stride`-th frame, shuffled
+    and cut into items of up to k rows (one clip decode each); items shuffled across all scenes.
+    Saved flat: item_scene, item_off into rows (item j = rows[item_off[j]:item_off[j+1]])."""
+    if os.path.exists(path):
+        return np.load(path)
+    scene_ix, chunks = [], []
+    for si, n in enumerate(scenes("train")):
+        L = B.labels_mm(os.path.join(SCENES_DIR, n))
+        vr, vo, fr = np.asarray(L["vrows"]), np.asarray(L["voff"]), np.asarray(L["frame"])
+        rng = np.random.default_rng(seed + si)
+        for i in range(len(vo) - 1):
+            rows = vr[vo[i]:vo[i + 1]]
+            rows = rows[fr[rows] % stride == 0]
+            rng.shuffle(rows)
+            for c in range(0, len(rows), k):
+                scene_ix.append(si)
+                chunks.append(rows[c:c + k])
+    order = np.random.default_rng(seed).permutation(len(chunks))
+    chunks = [chunks[j] for j in order]
+    np.savez(path, item_scene=np.array(scene_ix, np.int16)[order], rows=np.concatenate(chunks),
+             item_off=np.r_[0, np.cumsum([len(c) for c in chunks])], scenes=np.array(scenes("train")))
+    return np.load(path)
+
+
+class PassStream(torch.utils.data.IterableDataset):
+    """Exactly one pass over build_pass's items; worker w takes items w, w+W, ... (after
+    skipping `skip` items in total, for --resume). Ends when the pass is done."""
+
+    def __init__(self, path, skip=0, buffer=192):
+        self.path, self.skip, self.buffer = path, skip, buffer
+
+    def __iter__(self):
+        cv2.setNumThreads(1)
+        wi = torch.utils.data.get_worker_info()
+        w, W = (wi.id, wi.num_workers) if wi else (0, 1)
+        z = np.load(self.path)
+        names, isc, rows, off = list(z["scenes"]), z["item_scene"], z["rows"], z["item_off"]
+        Ls = [B.labels_mm(os.path.join(SCENES_DIR, str(n))) for n in names]
+        rng = np.random.default_rng(1000 + w)
+        buf = []
+        for j in range(w + W * (self.skip // W), len(isc), W):
+            L, sc = Ls[int(isc[j])], os.path.join(SCENES_DIR, str(names[int(isc[j])]))
+            rs = np.sort(rows[off[j]:off[j + 1]])
+            frames = B.read_clip(sc, str(L["seq_names"][int(L["seq"][rs[0]])]), bool(L["rotate"]),
+                                 last=int(np.max(L["frame"][rs])), threads=1)
+            for r in rs:
+                buf.append(sample(frames[int(L["frame"][r])], L, r, rng, aug=True))
+            while len(buf) > self.buffer:
+                yield buf.pop(int(rng.integers(len(buf))))
+        rng.shuffle(buf)
+        yield from buf
+
+
 def collate(items):
     x, y3, y2 = zip(*items)
     return torch.from_numpy(np.stack(x)), torch.from_numpy(np.stack(y3)), torch.from_numpy(np.stack(y2))
@@ -175,6 +229,13 @@ def main(argv=None):
     ap.add_argument("--val-every", type=int, default=2000)
     ap.add_argument("--val-per-scene", type=int, default=700)
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--init", help="start from this checkpoint's model weights (fresh optimiser and schedule)")
+    ap.add_argument("--one-pass", type=int, metavar="STRIDE", default=0,
+                    help="one pass over every STRIDE-th frame of every training sequence (sets --steps)")
+    ap.add_argument("--k", type=int, default=16, help="crops per decoded clip")
+    ap.add_argument("--freeze-blocks", type=int, default=0,
+                    help="freeze the patch embedding and the first N backbone blocks (2070, batch 12: 6 -> 1.4x)")
+    ap.add_argument("--compile", action="store_true", help="torch.compile the model for training steps")
     a = ap.parse_args(argv)
     run = os.path.join(RUNS, a.name)
     os.makedirs(run, exist_ok=True)
@@ -188,9 +249,29 @@ def main(argv=None):
     cv2.setNumThreads(1)
     torch.manual_seed(0)
     m = S.Student("dinov2_vitb14", dropout=0.1).cuda().train()
+    if a.init and not a.resume:
+        m.load_state_dict(torch.load(a.init, map_location="cuda")["model"])
+    pass_path = None
+    if a.one_pass:
+        for n in scenes("train"):
+            B.labels_mm(os.path.join(SCENES_DIR, n))
+        pass_path = os.path.join(run, "pass_items.npz")
+        z = build_pass(pass_path, a.one_pass, a.k)
+        a.steps = int(len(z["rows"]) // a.batch)
+        n_items = len(z["item_scene"])
+    if a.freeze_blocks:
+        frozen = list(m.bb.patch_embed.parameters()) + [m.bb.pos_embed, m.bb.cls_token]
+        frozen += [q for b in m.bb.blocks[:a.freeze_blocks] for q in b.parameters()]
+        for extra in ("register_tokens", "mask_token"):
+            if getattr(m.bb, extra, None) is not None:
+                frozen.append(getattr(m.bb, extra))
+        for q in frozen:
+            q.requires_grad_(False)
+    fwd = torch.compile(m) if a.compile else m       # checkpoints and validation use m itself
     head = [p for n, p in m.named_parameters() if not n.startswith("bb.")]
     opt = torch.optim.AdamW([{"params": head, "lr": a.lr, "base": a.lr},
-                             {"params": m.bb.parameters(), "lr": a.lr * a.bb_lr_mult, "base": a.lr * a.bb_lr_mult}],
+                             {"params": [q for q in m.bb.parameters() if q.requires_grad], "lr": a.lr * a.bb_lr_mult,
+                              "base": a.lr * a.bb_lr_mult}],
                             weight_decay=0.05)
     scaler = torch.amp.GradScaler("cuda")
     step, best = 0, float("inf")
@@ -212,24 +293,32 @@ def main(argv=None):
     for n in scenes("train"):                          # memory-mapped labels, once, before the workers
         B.labels_mm(os.path.join(SCENES_DIR, n))
     val = val_set(a.val_per_scene, os.path.join(RUNS, f"val_cache_{a.val_per_scene}.npz"))
+    if pass_path:
+        write({"event": "one_pass", "stride": a.one_pass, "items": int(n_items), "crops": int(len(z["rows"])),
+               "steps": a.steps, "init": a.init})
     write({"event": "start", "step": step, "train_scenes": len(scenes("train")), "val_scenes": scenes("val"),
            "val_crops": len(val[0]), "args": vars(a)})
     # spawn, not fork: the parent has run OpenCV/FFmpeg decode threads (validation set) and CUDA, and
     # forked workers inherited a held lock and slept forever (dec17_short, first launch)
-    dl = torch.utils.data.DataLoader(TrainStream(buffer=a.buffer), batch_size=a.batch, num_workers=a.workers,
+    ds = TrainStream(buffer=a.buffer) if not pass_path else \
+        PassStream(pass_path, skip=int(step * a.batch / max(1, len(z["rows"]) / n_items)), buffer=a.buffer)
+    dl = torch.utils.data.DataLoader(ds, batch_size=a.batch, num_workers=a.workers,
                                      collate_fn=collate, prefetch_factor=2, persistent_workers=True,
                                      multiprocessing_context="spawn")
     it = iter(dl)
     t0, seen, acc, n_acc, wait = time.time(), 0, 0.0, 0, 0.0
     while step < a.steps and not stop["now"]:
         tw = time.time()
-        x, y3, y2 = next(it)
+        try:
+            x, y3, y2 = next(it)
+        except StopIteration:                          # --one-pass: every item used
+            break
         wait += time.time() - tw
         y3, y2 = y3.cuda(non_blocking=True), y2.cuda(non_blocking=True)
         for g in opt.param_groups:
             g["lr"] = lr_at(step, a.steps, a.warmup, g["base"])
         with torch.autocast("cuda", dtype=torch.float16):
-            p3, p2 = m(S.to_input(x))
+            p3, p2 = fwd(S.to_input(x))
             loss = (p3.float() - y3).abs().mean() + (p2.float() - y2).abs().mean()
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
