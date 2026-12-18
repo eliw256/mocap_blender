@@ -95,7 +95,7 @@ class TrainStream(torch.utils.data.IterableDataset):
             rows = np.sort(rng.choice(same, min(self.k, len(same)), replace=False))
             r0 = rows[0]
             frames = B.read_clip(sc, str(L["seq_names"][int(L["seq"][r0])]), bool(L["rotate"]),
-                                 last=int(np.max(L["frame"][rows])), threads=1)
+                                 keep=np.asarray(L["frame"][rows]), threads=1)
             for r in rows:
                 buf.append(sample(frames[int(L["frame"][r])], L, r, rng, aug=True))
             while len(buf) > self.buffer:
@@ -147,7 +147,7 @@ class PassStream(torch.utils.data.IterableDataset):
             L, sc = Ls[int(isc[j])], os.path.join(SCENES_DIR, str(names[int(isc[j])]))
             rs = np.sort(rows[off[j]:off[j + 1]])
             frames = B.read_clip(sc, str(L["seq_names"][int(L["seq"][rs[0]])]), bool(L["rotate"]),
-                                 last=int(np.max(L["frame"][rs])), threads=1)
+                                 keep=np.asarray(L["frame"][rs]), threads=1)
             for r in rs:
                 buf.append(sample(frames[int(L["frame"][r])], L, r, rng, aug=True))
             while len(buf) > self.buffer:
