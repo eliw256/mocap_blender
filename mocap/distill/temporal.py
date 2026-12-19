@@ -4,8 +4,9 @@
   .venv-trt/bin/python -m mocap.distill.temporal eval out/distill/temporal/runs/t1/best.pt
 
 For output frame t the head sees frames t-30 .. t+L (1 s of history at 30 fps plus L frames of
-lookahead; live delay L/30 s): per frame the student's 3D (hip-relative) and 2D points, its 768-d
-head token, the crop box and the box's change from the previous frame. A small transformer over
+lookahead; live delay L/30 s): per frame the student's 3D (hip-relative) and 2D points, the crop
+box and the box's change from the previous frame, plus (--inputs) the per-joint confidence sigma
+(mocap.distill.sigma), DINOv2's pooled CLS token and/or the student's head token. A small transformer over
 that window predicts a correction to the student's 3D at frame t (zero-initialised: an untrained
 head passes the student through). It never reads its own earlier outputs, so there is no feedback
 loop for errors to grow in: the 'train on your own predictions' point is met by training on the
@@ -36,7 +37,8 @@ HIST, N_KP, TOK = 30, 75, 768
 def load_split(split):
     """All shards of a split in memory: flat per-frame arrays + track offsets."""
     zs = [np.load(p) for p in sorted(glob.glob(os.path.join(DATA, split, "shard_*.npz")))]
-    out, base = {k: [] for k in ("s3", "s2", "tok", "box", "gt")}, 0
+    keys = ("s3", "s2", "tok", "cls", "box", "gt") if zs and "cls" in zs[0].files else ("s3", "s2", "tok", "box", "gt")
+    out, base = {k: [] for k in keys}, 0
     offs = []
     for z in zs:
         for k in out:
@@ -56,14 +58,17 @@ def features(s3, s2, tok, box):
 
 
 class Head(nn.Module):
-    def __init__(self, lookahead=1, dim=256, layers=4, heads=4, tok_drop=0.1):
+    """inputs: 'kp' (student 3D + 2D + box), plus 'sig' (per-joint log sigma from mocap.distill.sigma),
+    'cls' (DINOv2's pooled token), 'tok' (the student's head token)."""
+
+    def __init__(self, lookahead=1, inputs=("kp", "sig"), dim=256, layers=4, heads=4, tok_drop=0.1):
         super().__init__()
-        self.L = lookahead
+        self.L, self.inputs = lookahead, tuple(inputs)
         self.win = HIST + 1 + lookahead
-        self.inp_pose = nn.Linear(N_KP * 5 + 6, dim)
-        self.tok_norm = nn.LayerNorm(TOK)
-        self.inp_tok = nn.Linear(TOK, dim)
-        self.tok_drop = nn.Dropout(tok_drop)
+        n_in = N_KP * 5 + 6 + (N_KP if "sig" in self.inputs else 0)
+        self.inp_pose = nn.Linear(n_in, dim)
+        self.vec = nn.ModuleDict({k: nn.Sequential(nn.LayerNorm(TOK), nn.Dropout(tok_drop), nn.Linear(TOK, dim))
+                                  for k in ("cls", "tok") if k in self.inputs})
         self.pos = nn.Parameter(torch.randn(1, self.win, dim) * 0.02)
         layer = nn.TransformerEncoderLayer(dim, heads, dim * 4, dropout=0.1, batch_first=True, norm_first=True)
         self.enc = nn.TransformerEncoder(layer, layers, norm=nn.LayerNorm(dim))
@@ -71,12 +76,17 @@ class Head(nn.Module):
         nn.init.zeros_(self.out.weight)
         nn.init.zeros_(self.out.bias)
 
-    def forward(self, s3, s2, tok, bx):
-        """windows: s3 (B, win, 75, 3), s2 (B, win, 75, 2), tok (B, win, 768), bx (B, win, 6).
-        Returns the corrected 3D of the window's target frame (index HIST): (B, 75, 3)."""
+    def forward(self, w):
+        """w: dict of windows, s3 (B, win, 75, 3), s2 (B, win, 75, 2), bx (B, win, 6) and, per
+        self.inputs, sig (B, win, 75), cls / tok (B, win, 768). Returns the target frame's 3D."""
+        s3 = w["s3"]
         B_, W = s3.shape[:2]
-        x = self.inp_pose(torch.cat([s3.reshape(B_, W, -1), s2.reshape(B_, W, -1), bx], -1))
-        x = x + self.inp_tok(self.tok_drop(self.tok_norm(tok)))
+        parts = [s3.reshape(B_, W, -1), w["s2"].reshape(B_, W, -1), w["bx"]]
+        if "sig" in self.inputs:
+            parts.append(torch.log(w["sig"]))
+        x = self.inp_pose(torch.cat(parts, -1))
+        for k, f in self.vec.items():
+            x = x + f(w[k])
         h = self.enc(x + self.pos)[:, HIST]
         return s3[:, HIST] + self.out(h).view(B_, N_KP, 3)
 
@@ -89,12 +99,12 @@ def window_index(start, end, t, L):
 class Batches:
     """Random (track, 16 consecutive targets) samples -> windows, on the GPU."""
 
-    def __init__(self, d, L, rng, n_out=16):
-        self.d, self.L, self.rng, self.n_out = d, L, rng, n_out
+    def __init__(self, d, L, rng, keys, n_out=16):
+        self.d, self.L, self.rng, self.n_out, self.keys = d, L, rng, n_out, keys
         lens = d["end"] - d["start"]
         self.ok = np.flatnonzero(lens >= n_out)
         self.p = lens[self.ok] / lens[self.ok].sum()
-        self.t = {k: torch.from_numpy(v) for k, v in d.items() if k in ("s3", "s2", "tok", "box", "gt")}
+        self.t = {k: torch.from_numpy(d[k]) for k in set(keys) | {"s3", "s2", "gt"}}
         dbox = np.diff(d["box"], axis=0, prepend=d["box"][:1])
         dbox[d["start"]] = 0
         self.t["bx"] = torch.from_numpy(np.concatenate([d["box"], dbox], 1))
@@ -107,12 +117,10 @@ class Batches:
             t0 = self.rng.integers(s, e - self.n_out + 1)
             idx += [window_index(s, e, t, self.L) for t in range(t0, t0 + self.n_out)]
         idx = torch.from_numpy(np.stack(idx))                       # (n_tracks*n_out, win)
-        g = lambda k: self.t[k][idx].cuda(non_blocking=True).float()
-        s3 = g("s3")
+        w = {k: self.t[k][idx].cuda(non_blocking=True).float() for k in set(self.keys) | {"s3", "s2", "bx"}}
         if noise:
-            s3 = s3 + torch.randn_like(s3) * noise
-        tgt = self.t["gt"][idx[:, HIST]].cuda().float()
-        return s3, g("s2"), g("tok"), g("bx"), tgt
+            w["s3"] = w["s3"] + torch.randn_like(w["s3"]) * noise
+        return w, self.t["gt"][idx[:, HIST]].cuda().float()
 
 
 def seq_loss(pred, gt, n_out):
@@ -124,17 +132,18 @@ def seq_loss(pred, gt, n_out):
 
 
 @torch.no_grad()
-def apply_track(head, s3, s2, tok, box, bs=512):
-    """Run the head over one whole track (numpy in, numpy out), causally with its lookahead."""
+def apply_track(head, s3, s2, box, bs=512, **extra):
+    """Run the head over one whole track (numpy in, numpy out), causally with its lookahead.
+    extra: sig (n, 75), cls / tok (n, 768), as the head's inputs need."""
     n = len(s3)
     dbox = np.diff(box, axis=0, prepend=box[:1])
-    T = {k: torch.from_numpy(np.ascontiguousarray(v)).cuda().float()
-         for k, v in (("s3", s3), ("s2", s2), ("tok", tok), ("bx", np.concatenate([box, dbox], 1)))}
+    src = {"s3": s3, "s2": s2, "bx": np.concatenate([box, dbox], 1), **extra}
+    T = {k: torch.from_numpy(np.ascontiguousarray(v, np.float32)).cuda() for k, v in src.items() if v is not None}
     out = []
     for i in range(0, n, bs):
         idx = torch.from_numpy(np.stack([window_index(0, n, t, head.L) for t in range(i, min(n, i + bs))])).cuda()
         with torch.autocast("cuda", dtype=torch.float16):
-            out.append(head(T["s3"][idx], T["s2"][idx], T["tok"][idx], T["bx"][idx]).float().cpu().numpy())
+            out.append(head({k: v[idx] for k, v in T.items()}).float().cpu().numpy())
     return np.concatenate(out)
 
 
@@ -145,7 +154,8 @@ def evaluate(head, d, max_tracks=400):
     for i in range(min(max_tracks, len(d["start"]))):
         s, e = d["start"][i], d["end"][i]
         s3, gt = d["s3"][s:e], d["gt"][s:e]
-        h3 = apply_track(head, s3, d["s2"][s:e], d["tok"][s:e].astype(np.float32), d["box"][s:e])
+        h3 = apply_track(head, s3, d["s2"][s:e], d["box"][s:e],
+                         **{k: d[k][s:e] for k in ("sig", "cls", "tok") if k in head.inputs})
         for k, p in (("s", s3), ("h", h3)):
             m["err_" + k].append(np.linalg.norm(p - gt, axis=-1)[:, :33].mean(1))
             a = np.diff(p[:, :33], 2, axis=0)
@@ -171,20 +181,25 @@ def train(a):
     rng = np.random.default_rng(0)
     torch.manual_seed(0)
     tr, va = load_split(a.train_split), load_split("val")
+    inputs = tuple(a.inputs.split("+"))
+    if "sig" in inputs:
+        from .sigma import apply as sig_apply, load_sigma
+        sh = load_sigma(a.sigma)
+        tr["sig"], va["sig"] = sig_apply(sh, tr["tok"]), sig_apply(sh, va["tok"])
     write({"event": "start", "train_frames": int(len(tr["s3"])), "train_tracks": int(len(tr["start"])),
            "val_frames": int(len(va["s3"])), "args": vars(a)})
-    head = Head(a.lookahead).cuda()
+    head = Head(a.lookahead, inputs).cuda()
     opt = torch.optim.AdamW(head.parameters(), lr=a.lr, weight_decay=0.01)
     scaler = torch.amp.GradScaler("cuda")
-    bt = Batches(tr, a.lookahead, rng)
+    bt = Batches(tr, a.lookahead, rng, [k for k in inputs if k != "kp"])
     best, t0 = float("inf"), time.time()
     for step in range(1, a.steps + 1):
         lr = a.lr * min(1.0, step / 500) * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * step / a.steps)))
         for g in opt.param_groups:
             g["lr"] = lr
-        s3, s2, tok, bx, tgt = bt.sample(a.tracks, noise=a.noise)
+        w, tgt = bt.sample(a.tracks, noise=a.noise)
         with torch.autocast("cuda", dtype=torch.float16):
-            pred = head(s3, s2, tok, bx)
+            pred = head(w)
         loss, parts = seq_loss(pred.float(), tgt, bt.n_out)
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
@@ -201,17 +216,24 @@ def train(a):
             score = v["body_mm_head"] + v["accel_err_head"]
             if score < best:
                 best = score
-                torch.save({"model": head.state_dict(), "lookahead": a.lookahead, "step": step}, os.path.join(run, "best.pt"))
-            torch.save({"model": head.state_dict(), "lookahead": a.lookahead, "step": step}, os.path.join(run, "last.pt"))
+                torch.save({"model": head.state_dict(), "lookahead": a.lookahead, "inputs": inputs, "sigma": a.sigma,
+                            "step": step}, os.path.join(run, "best.pt"))
+            torch.save({"model": head.state_dict(), "lookahead": a.lookahead, "inputs": inputs, "sigma": a.sigma,
+                        "step": step}, os.path.join(run, "last.pt"))
             write({"step": step, "val": v, "score": round(score, 2), "best": round(best, 2)})
     write({"event": "done"})
 
 
 def load_head(path):
+    """-> (head, sigma head or None)."""
     ck = torch.load(path, map_location="cuda")
-    h = Head(ck["lookahead"]).cuda()
+    h = Head(ck["lookahead"], ck.get("inputs", ("kp", "tok"))).cuda()
     h.load_state_dict(ck["model"])
-    return h.eval()
+    sh = None
+    if "sig" in h.inputs:
+        from .sigma import load_sigma
+        sh = load_sigma(ck["sigma"])
+    return h.eval(), sh
 
 
 def main(argv=None):
@@ -226,13 +248,20 @@ def main(argv=None):
     t.add_argument("--noise", type=float, default=0.01, help="std (m) of noise added to the student's 3D input")
     t.add_argument("--val-every", type=int, default=2000)
     t.add_argument("--train-split", default="train", help="(code tests only: val)")
+    t.add_argument("--inputs", default="kp+sig", help="kp, plus any of sig, cls, tok, joined by +")
+    t.add_argument("--sigma", default=os.path.join(DATA, "sigma", "s1.pt"), help="sigma head (for sig)")
     e = sub.add_parser("eval")
     e.add_argument("ckpt")
     a = ap.parse_args(argv)
     if a.cmd == "train":
         train(a)
     else:
-        print(json.dumps(evaluate(load_head(a.ckpt), load_split("val"))))
+        h, sh = load_head(a.ckpt)
+        va = load_split("val")
+        if sh is not None:
+            from .sigma import apply as sig_apply
+            va["sig"] = sig_apply(sh, va["tok"])
+        print(json.dumps(evaluate(h, va)))
 
 
 if __name__ == "__main__":

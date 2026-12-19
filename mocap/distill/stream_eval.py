@@ -95,13 +95,13 @@ def bedlam_sequences(m, per_scene=20, seed=0, head=None):
             if head is None:
                 pred = run(m, crops)
             else:
-                from .infer import run_student
+                from .infer import head_inputs, run_student
                 from .temporal import apply_track
-                s3, s2, tok = run_student(m, crops)
+                s3, s2, tok, cls = run_student(m, crops)
                 Hh, Ww = fr[int(frame[rows[0]])].shape[:2]
                 box = np.array([[L["center"][r][0] / Ww, L["center"][r][1] / Hh, float(L["scale"][r]) * 200 / max(Ww, Hh)]
                                 for r in rows], np.float32)
-                pred = apply_track(head, s3, s2, tok, box)
+                pred = apply_track(head[0], s3, s2, box, **head_inputs(head, tok, cls))
             gt = np.asarray(L["kp3d"][rows]).astype(np.float32)
             gt = gt - (gt[:, 23] + gt[:, 24])[:, None] / 2
             errs.append(np.linalg.norm(pred - gt, axis=-1)[:, :33].mean(1) * 1000)
