@@ -66,10 +66,13 @@ def jitter(n, rng):
 
 
 class Seqs(torch.utils.data.IterableDataset):
-    """Worker w decodes sequences w, w+W, ...; yields one track at a time: crops + metadata."""
+    """Worker w streams sequences w, w+W, ...: decodes each clip once, front to back, cropping
+    every track's frame as it passes, and yields ("chunk", key, crops, box, gt, frames) every 32
+    crops of a track and ("end", key, ...) when the track is complete. No frame is kept after its
+    crops are cut (keeping a clip's frames cost ~830 MB per worker)."""
 
-    def __init__(self, jobs, seed):
-        self.jobs, self.seed = jobs, seed
+    def __init__(self, jobs, seed, chunk=32):
+        self.jobs, self.seed, self.chunk = jobs, seed, chunk
 
     def __iter__(self):
         cv2.setNumThreads(1)
@@ -82,24 +85,48 @@ class Seqs(torch.utils.data.IterableDataset):
             if scene not in Ls:
                 Ls[scene] = B.labels_mm(os.path.join(T.SCENES_DIR, scene))
             L = Ls[scene]
-            need = np.unique(np.concatenate([np.asarray(L["frame"][rows]) for rows in tracks]))
-            fr = B.read_clip(os.path.join(T.SCENES_DIR, scene), str(L["seq_names"][si]), bool(L["rotate"]),
-                             keep=need, threads=1)
-            for rows in tracks:
-                n = len(rows)
-                off, sc = jitter(n, rng)
-                crops, box, gt = [], [], []
+            at = {}                                     # frame -> [(track, position in track)]
+            for t, rows in enumerate(tracks):
                 for k, r in enumerate(rows):
-                    img = fr[int(L["frame"][r])]
-                    side = float(L["scale"][r]) * 200 * sc[k]
-                    c = np.asarray(L["center"][r], np.float64) + off[k] * side
-                    crops.append(B.crop_square(img, c, side, S.RES))
+                    at.setdefault(int(L["frame"][r]), []).append((t, k))
+            jit = [jitter(len(rows), rng) for rows in tracks]
+            pend = [{"crops": [], "box": [], "gt": [], "frames": []} for _ in tracks]
+            left = [len(rows) for rows in tracks]
+            path = os.path.join(T.SCENES_DIR, scene, "mp4", str(L["seq_names"][si]) + ".mp4")
+            cap = cv2.VideoCapture(path, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])
+            last, i = max(at), 0
+            while i <= last:
+                ok, img = cap.read()
+                if not ok:
+                    break
+                for t, k in at.get(i, ()):
+                    r = tracks[t][k]
+                    img_rgb = img[..., ::-1]
+                    side = float(L["scale"][r]) * 200 * jit[t][1][k]
+                    c = np.asarray(L["center"][r], np.float64) + jit[t][0][k] * side
                     H, Wd = img.shape[:2]
-                    box.append([c[0] / Wd, c[1] / H, side / max(Wd, H)])
                     P = np.asarray(L["kp3d"][r], np.float32)
-                    gt.append(P - (P[S.L_HIP] + P[S.R_HIP]) / 2)
-                yield (np.stack(crops), np.asarray(box, np.float32), np.stack(gt),
-                       np.asarray(L["frame"][rows]), f"{scene}/{si}")
+                    q = pend[t]
+                    q["crops"].append(B.crop_square(np.ascontiguousarray(img_rgb), c, side, S.RES))
+                    q["box"].append([c[0] / Wd, c[1] / H, side / max(Wd, H)])
+                    q["gt"].append(P - (P[S.L_HIP] + P[S.R_HIP]) / 2)
+                    q["frames"].append(i)
+                    left[t] -= 1
+                    if len(q["crops"]) == self.chunk or left[t] == 0:
+                        yield ("chunk", f"{j}:{t}", np.stack(q["crops"]), np.asarray(q["box"], np.float32),
+                               np.stack(q["gt"]), np.asarray(q["frames"]), f"{scene}/{si}")
+                        pend[t] = {"crops": [], "box": [], "gt": [], "frames": []}
+                    if left[t] == 0:
+                        yield ("end", f"{j}:{t}", None, None, None, None, f"{scene}/{si}")
+                i += 1
+            cap.release()
+            for t in range(len(tracks)):                # a clip shorter than its labels: close the track
+                if left[t] > 0:
+                    q = pend[t]
+                    if q["crops"]:
+                        yield ("chunk", f"{j}:{t}", np.stack(q["crops"]), np.asarray(q["box"], np.float32),
+                               np.stack(q["gt"]), np.asarray(q["frames"]), f"{scene}/{si}")
+                    yield ("end", f"{j}:{t}", None, None, None, None, f"{scene}/{si}")
 
 
 def main(argv=None):
@@ -167,13 +194,22 @@ def main(argv=None):
         for v in buf.values():
             v.clear()
         lens = []
-    for crops, box, gt, frames, name in dl:
-        s3, s2, tok = run(crops)
-        for k, v in (("s3", s3), ("s2", s2), ("tok", tok), ("box", box), ("gt", gt), ("frame", frames)):
-            buf[k].append(v)
+    acc = {}
+    for kind, key, crops, box, gt, frames, name in dl:
+        if kind == "chunk":
+            s3, s2, tok = run(crops)
+            a_ = acc.setdefault(key, {k: [] for k in ("s3", "s2", "tok", "box", "gt", "frame")})
+            for k, v in (("s3", s3), ("s2", s2), ("tok", tok), ("box", box), ("gt", gt), ("frame", frames)):
+                a_[k].append(v)
+            n_done += len(crops)
+            continue
+        a_ = acc.pop(key, None)
+        if not a_:
+            continue
+        for k in a_:
+            buf[k].append(np.concatenate(a_[k]))
         buf["track"].append(name)
-        lens.append(len(crops))
-        n_done += len(crops)
+        lens.append(len(buf["s3"][-1]))
         if sum(lens) >= a.shard:
             flush()
             el = time.time() - t0
