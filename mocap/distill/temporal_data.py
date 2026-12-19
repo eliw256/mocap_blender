@@ -8,7 +8,7 @@ A track is one body in one sequence: its longest run of valid consecutive frames
 use the ground-truth box with tracker-like jitter (a slow drift plus per-frame noise on centre and
 size): the student is 40.7 mm on its training scenes but 53.3 mm on held-out ones, so clean boxes on
 training scenes would teach the head to trust its input too much. Per frame we store the student's
-3D (hip-relative) and 2D points, its 768-d head token (fp16), the box (normalised by image size) and
+3D (hip-relative) and 2D points, its 768-d head token and DINOv2's pooled CLS token (fp16), the box (normalised by image size) and
 the ground-truth 3D. Shards: out/distill/temporal/<split>/shard_NNN.npz (flat arrays + track offsets).
 """
 from __future__ import annotations
@@ -160,27 +160,28 @@ def main(argv=None):
     def step(x):
         if x.shape[-1] != m.side:
             x = torch.nn.functional.interpolate(x, size=(m.side, m.side), mode="bilinear", align_corners=False)
-        t = m.bb.forward_features(x)["x_norm_patchtokens"]
-        h = m.dec(m.query.expand(x.shape[0], -1, -1), m.proj(t) + m.pos)[:, 0]
+        ff = m.bb.forward_features(x)
+        h = m.dec(m.query.expand(x.shape[0], -1, -1), m.proj(ff["x_norm_patchtokens"]) + m.pos)[:, 0]
         y = m.out(h).view(-1, m.n, 5)
-        return y, h
+        return y, h, ff["x_norm_clstoken"]
     step_c = torch.compile(step)
 
     @torch.no_grad()
     def run(crops):
-        s3, s2, tok = [], [], []
+        s3, s2, tok, cls = [], [], [], []
         for i in range(0, len(crops), 32):
             x = S.to_input(crops[i:i + 32])
             with torch.autocast("cuda", dtype=torch.float16):
-                y, h = (step_c if len(x) == 32 else step)(x)      # compiled for full batches
+                y, h, c = (step_c if len(x) == 32 else step)(x)      # compiled for full batches
             s3.append(y[..., :3].float().cpu().numpy())
             s2.append(y[..., 3:].float().cpu().numpy())
             tok.append(h.half().cpu().numpy())
-        return np.concatenate(s3), np.concatenate(s2), np.concatenate(tok)
+            cls.append(c.half().cpu().numpy())
+        return np.concatenate(s3), np.concatenate(s2), np.concatenate(tok), np.concatenate(cls)
 
     dl = torch.utils.data.DataLoader(Seqs(jobs, 11 if a.split == "train" else 12), batch_size=None,
                                      num_workers=a.workers, multiprocessing_context="spawn", prefetch_factor=2)
-    buf = {k: [] for k in ("s3", "s2", "tok", "box", "gt", "frame", "track")}
+    buf = {k: [] for k in ("s3", "s2", "tok", "cls", "box", "gt", "frame", "track")}
     lens, n_done, shard, t0 = [], 0, 0, time.time()
 
     def flush():
@@ -197,9 +198,9 @@ def main(argv=None):
     acc = {}
     for kind, key, crops, box, gt, frames, name in dl:
         if kind == "chunk":
-            s3, s2, tok = run(crops)
-            a_ = acc.setdefault(key, {k: [] for k in ("s3", "s2", "tok", "box", "gt", "frame")})
-            for k, v in (("s3", s3), ("s2", s2), ("tok", tok), ("box", box), ("gt", gt), ("frame", frames)):
+            s3, s2, tok, cls = run(crops)
+            a_ = acc.setdefault(key, {k: [] for k in ("s3", "s2", "tok", "cls", "box", "gt", "frame")})
+            for k, v in (("s3", s3), ("s2", s2), ("tok", tok), ("cls", cls), ("box", box), ("gt", gt), ("frame", frames)):
                 a_[k].append(v)
             n_done += len(crops)
             continue
