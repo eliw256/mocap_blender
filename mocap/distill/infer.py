@@ -44,6 +44,8 @@ def boxes(px, size, W, H):
 @torch.no_grad()
 def run_student(m, crops, bs=16):
     """crops (n, 384, 384, 3) uint8 -> the student's 3D (n,75,3), 2D (n,75,2), head token (n,768)."""
+    if hasattr(m, "run_crops"):                     # live_student.EngineStudent: the TensorRT engine
+        return m.run_crops(crops)
     s3, s2, tok, cls = [], [], [], []
     for i in range(0, len(crops), bs):
         x = S.to_input(np.stack(crops[i:i + bs]))
@@ -102,21 +104,13 @@ def to_take(rel, base, out):
     take = dict(np.load(base, allow_pickle=True))
     n = min(len(rel), int(take["n"]))
     rel = rel[:n]
-    pitch = np.radians(float(take.get("camera_pitch_deg", 0.0)))
-    c, s_ = np.cos(-pitch), np.sin(-pitch)
-    R = np.array([[1, 0, 0], [0, c, -s_], [0, s_, c]])               # solve.level_camera's rotation
-    P = SV.mp_to_blender(np.einsum("ij,...j->...i", R, rel))
+    from .live_student import student_pose
+    joints, hq_s, hs_s = student_pose(rel, float(take.get("camera_pitch_deg", 0.0)))
     J = take["joints"].copy()
-    J[:n] = P[:, :33]
+    J[:n] = joints
     take["joints"] = J
     hq, hs = take["hand_quat"].copy(), take["hand_shape"].copy()
-    for side, sl in ((0, slice(33, 54)), (1, slice(54, 75))):
-        hw = P[:, sl]
-        R_h = SV.hand_frame(hw)
-        local = np.einsum("nji,nkj->nki", R_h, hw - hw[:, :1])
-        local /= np.maximum(np.linalg.norm(local[:, 9], axis=1), 1e-6)[:, None, None]
-        hq[:n, side] = SV.make_continuous(SV.mat_to_quat(R_h)) if hasattr(SV, "make_continuous") else SV.mat_to_quat(R_h)
-        hs[:n, side] = local
+    hq[:n], hs[:n] = hq_s, hs_s
     take["hand_quat"], take["hand_shape"] = hq.astype(np.float32), hs.astype(np.float32)
     take["hand_conf"] = np.ones_like(take["hand_conf"])
     take["video"] = os.path.join(STOCK, os.path.basename(str(take["video"])))

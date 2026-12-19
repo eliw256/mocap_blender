@@ -205,7 +205,7 @@ class FrameTracker:
     fields (the same as one row of a .track.npz); with timing=True, self.last_ms holds
     milliseconds per stage for it."""
 
-    def __init__(self, W, H, gpu, timing=False, hands="holistic", parallel=False, pose_model="heavy"):
+    def __init__(self, W, H, gpu, timing=False, hands="holistic", parallel=False, pose_model="heavy", rtm=True):
         """hands: where MediaPipe hands come from.
           "holistic"  Holistic first, wrist crops for what it misses (offline default).
           "crops"     wrist crops only. Measured at 10 fps on 6 clips: finds hands about
@@ -235,7 +235,7 @@ class FrameTracker:
             gpu = False
             self.pose_lm, self.face_lm, hand_l, hand_r, self.holo = _make_landmarkers(False, pose_model)
         try:
-            self.wb3d = WholeBody3D()
+            self.wb3d = WholeBody3D() if rtm else None     # rtm=False: live with the student's body
         except Exception as e:                       # rtmlib missing: MediaPipe only
             print(f"[track] RTMW3D unavailable ({e}); continuing with MediaPipe only")
             self.wb3d = None

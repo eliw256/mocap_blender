@@ -9,6 +9,7 @@ The server stays up; a session is one source (a webcam, or a video played as one
 its options and its own run folder. Start, stop and start again from the page, or:
   GET /session/start?source=video&path=stock_videos/dance.mp4&fps=10&loop=1
                       &pose_model=full|heavy|lite&hands=holistic|none|crops&solver=incremental|window
+                      &body=pipeline|student  (student: the distilled student + temporal head's body and hands)
   GET /session/start?source=camera&camera=0
   GET /session/stop       stops it (webcam released, ffmpeg killed, trackers closed)
   GET /session.json       status idle|starting|running|stopping|error|ended, the session
@@ -222,7 +223,8 @@ class Capture(threading.Thread):
 # ------------------------------------------------------------------ processing
 class Live:
     def __init__(self, cap, fps, run_dir, window, hands="holistic", parallel=True, pose_model="full", solver="incremental",
-                 pipeline=True):
+                 pipeline=True, student=None):
+        self.student = student         # a mocap.distill.live_student.StudentClient: body + hands from the student
         self.cap, self.fps, self.run_dir, self.hands, self.parallel = cap, fps, run_dir, hands, parallel
         self.pose_model, self.pipeline, self.solver_kind = pose_model, pipeline, solver
         self.window = window
@@ -263,8 +265,10 @@ class Live:
             raise RuntimeError(self.cap.error or "the source gave no frames")
         W, H = self.cap.size
         # MediaPipe's GPU path fails on Linux here; for the hands choice see FrameTracker
-        tracker = FrameTracker(W, H, gpu=False, timing=True, hands=self.hands, parallel=self.parallel,
-                               pose_model=self.pose_model)
+        # with the student, RTMW3D and MediaPipe's hands are redundant (its body and hands replace
+        # theirs): MediaPipe pose (the student's box, the solver's root) and the face are left
+        tracker = FrameTracker(W, H, gpu=False, timing=True, hands="none" if self.student else self.hands,
+                               parallel=self.parallel, pose_model=self.pose_model, rtm=self.student is None)
         try:
             self._process(tracker, W, H)
         finally:
@@ -289,15 +293,19 @@ class Live:
         # numpy calls; with tracking ~60 ms a frame otherwise waits ~half a frame interval).
         import queue
         q = queue.Queue(maxsize=2)
-        state = {"processed": 0, "rate": None, "prev_done": None, "epoch": 0}
+        state = {"processed": 0, "rate": None, "prev_done": None, "epoch": 0, "hq": None}
+        pend = collections.deque(maxlen=1 + (self.student.lag if self.student is not None else 0))
+        if self.student is not None:
+            self.student.reset()
 
         def finish(item):
-            seq, t_cap, frame, vpos, epoch, res, ms, t0, dropped = item
+            seq, t_cap, frame, vpos, epoch, res, ms, t0, dropped, rel = item
             if epoch != state["epoch"]:            # seek or loop: start the solver afresh
                 solver.reset(static, self.fps)
                 with self.lock:
                     self.take_frames.clear()
                 state["epoch"] = epoch
+                pend.clear()
             t1 = time.perf_counter()
             try:
                 emitted = solver.push(res, None)
@@ -307,6 +315,18 @@ class Live:
                 solver.reset(static, self.fps)
                 emitted = []
             ms["solve"] = (time.perf_counter() - t1) * 1e3
+            t_shown = t_cap
+            if self.student is not None:
+                t2 = time.perf_counter()
+                rel, sms = rel.result()
+                ms.update(sms)
+                ms["student_wait"] = (time.perf_counter() - t2) * 1e3           # the student's body and hands on the solver's frame
+                pend.append((emitted[-1] if emitted else None, t_cap))
+                emitted = []
+                if rel is not None and len(pend) == pend.maxlen and pend[0][0] is not None:
+                    (f, fr), t_shown = pend[0]
+                    emitted = [(f, self._compose(fr, rel, solver, state))]
+                ms["student_lag"] = float(self.student.lag)
             ms["total"] = (time.perf_counter() - t0) * 1e3
             t_done = time.time()
             state["processed"] += 1
@@ -316,6 +336,8 @@ class Live:
             state["prev_done"] = t_done
             rec = self._record(seq, state["processed"], dropped, t_cap, t_done, self._t_start, ms, state["rate"],
                                res, emitted, W, H)
+            # what the avatar shows is the frame the student's lookahead lags behind: that is its delay
+            rec["latency_ms"] = round((t_done - t_shown) * 1e3, 1)
             rec["video_t"] = None if vpos is None else round(vpos, 2)
             jpg = self._overlay(frame, res, rec)
             with self.lock:
@@ -367,7 +389,15 @@ class Live:
     def _track(self, tracker, q, finish):
         import queue
         last_seq, dropped, last_ms, last_epoch = 0, 0, 0, 0
+        student_epoch = 0
+        from concurrent.futures import ThreadPoolExecutor
+        student_pool = ThreadPoolExecutor(1, thread_name_prefix="student")   # one at a time, in order
         while not self.stopping.is_set():
+            if self.student is not None and self.pipeline and not q.empty():
+                # the solver is the slowest stage here: a frame queued behind it only gets older,
+                # so take the camera's newest frame once it is free (the rest count as dropped)
+                time.sleep(0.002)
+                continue
             with self.cap.lock:
                 item = self.cap.latest
             if item is None or item[0] == last_seq:
@@ -391,7 +421,12 @@ class Live:
             res = tracker(frame, t_ms)
             ms = dict(tracker.last_ms)
             ms["tracking"] = (time.perf_counter() - t0) * 1e3
-            work = (seq, t_cap, frame, vpos, epoch, res, ms, t0, dropped)
+            rel = None
+            if self.student is not None:           # on its own thread: the GPU works while the solver does
+                reset = epoch != student_epoch     # a new track for the temporal head
+                student_epoch = epoch
+                rel = student_pool.submit(self._student_push, frame, res["pose_px"], reset)
+            work = (seq, t_cap, frame, vpos, epoch, res, ms, t0, dropped, rel)
             if self.pipeline:
                 while not self.stopping.is_set():  # waits only if the solver is 2 frames behind
                     try:
@@ -401,6 +436,27 @@ class Live:
                         pass
             else:
                 finish(work)
+
+    def _student_push(self, frame, pose_px, reset):
+        if reset:
+            self.student.reset()
+        rel, _box = self.student.push(frame, pose_px)
+        return rel, {("student_" + k if not k.startswith("student") else k): v for k, v in self.student.ms.items()}
+
+    def _compose(self, fr, rel, solver, state):
+        """The solver's frame with the student's body joints and hand orientation / shape."""
+        from .distill.live_student import student_pose
+        pitch = float(solver.take_static().get("camera_pitch_deg", 0.0))
+        joints, hq, hs = student_pose(rel[None], pitch)
+        hq = hq[0]
+        if state["hq"] is not None:                # q and -q: stay on the previous frame's side
+            flip = np.sum(hq * state["hq"], -1) < 0
+            hq[flip] *= -1
+        state["hq"] = hq
+        fr = dict(fr)
+        fr["joints"], fr["hand_quat"], fr["hand_shape"] = joints[0], hq, hs[0]
+        fr["hand_conf"] = np.ones_like(np.asarray(fr["hand_conf"]))
+        return fr
 
     def _record(self, seq, processed, dropped, t_cap, t_done, t_start, ms, rate, res, emitted, W, H):
         px = res["pose_px"]
@@ -447,6 +503,7 @@ class Live:
 POSE_MODELS = ("full", "heavy", "lite")
 SOLVERS = ("incremental", "window")     # incremental: ~0.6x the window solver's time, same quality
 HANDS = ("holistic", "none", "crops")
+BODIES = ("pipeline", "student")        # student: body + hands from the distilled student + temporal head
 LIVE_DIR = os.path.join(ROOT, "reviews", "live")
 ACTIVE = ("starting", "running", "stopping")
 
@@ -524,7 +581,7 @@ class Session:
     """One capture source + options + its own run folder reviews/live/<id>/ (config.json,
     frames.jsonl, and summary.json once it has stopped)."""
 
-    def __init__(self, cfg, seq0):
+    def __init__(self, cfg, seq0, student=None):
         self.cfg = cfg
         base = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         self.id, k = base, 1
@@ -538,7 +595,7 @@ class Session:
                   open(os.path.join(self.run_dir, "config.json"), "w"), indent=1)
         self.cap = Capture(cfg["camera"], cfg["video"], cfg["fps"], cfg["max_side"], cfg["loop"], seq0)
         self.live = Live(self.cap, cfg["fps"], self.run_dir, cfg["window"], cfg["hands"], not cfg["sequential"],
-                         cfg["pose_model"], cfg["solver"], cfg["pipeline"])
+                         cfg["pose_model"], cfg["solver"], cfg["pipeline"], student)
         self.thread = threading.Thread(target=self.live.run, daemon=True, name="live")
 
     def start(self):
@@ -658,6 +715,17 @@ class Manager:
         self.last = None                             # the last one stopped
         self.seq = 0                                 # frame numbers carry on across sessions
         self.avatar = None                           # what Blender reported last (GET /avatar?...)
+        self.student = None                          # the student sidecar (body=student sessions)
+
+    def student_client(self):
+        """The student sidecar, started on the first student session and kept for the next ones
+        (loading DINOv2 and warming up takes ~15 s)."""
+        if self.student is None or self.student.p.poll() is not None:
+            from .distill.live_student import StudentClient
+            d = self.defaults
+            print(f"[live] starting the student: {d['student']} + head {d['student_head']}", flush=True)
+            self.student = StudentClient(d["student"], d["student_head"] or None)
+        return self.student
 
     def live(self):
         s = self.current
@@ -684,9 +752,16 @@ class Manager:
         cfg["solver"] = g("solver", d["solver"])
         if cfg["solver"] not in SOLVERS:
             raise ApiError(f"solver must be one of {', '.join(SOLVERS)}")
+        cfg["body"] = g("body", d["body"])
+        if cfg["body"] not in BODIES:
+            raise ApiError(f"body must be one of {', '.join(BODIES)}")
+        if cfg["body"] == "student" and cfg["solver"] != "incremental":
+            raise ApiError("body=student needs solver=incremental")
         cfg["hands"] = g("hands", d["hands"])
         if cfg["hands"] not in HANDS:
             raise ApiError(f"hands must be one of {', '.join(HANDS)}")
+        if cfg["body"] == "student":
+            cfg["hands"] = "none"                    # the student's hands replace MediaPipe's (and RTMW3D is off)
         cfg["loop"] = flag(g("loop", d["loop"]))
         cfg["sequential"] = flag(g("sequential", d["sequential"]))
         cfg["pipeline"] = flag(g("pipeline", d["pipeline"]))
@@ -716,7 +791,10 @@ class Manager:
                 raise ApiError(f"session {s.id} is {s.status()}: stop it first (GET /session/stop)", 409)
             if s is not None:                        # one that failed or ended: tidy it up
                 self._retire(s)
-            s = Session(cfg, self.seq)
+            student = None
+            if cfg["body"] == "student":
+                student = self.student_client()
+            s = Session(cfg, self.seq, student)
             self.current = s
             s.start()
             print(f"[live] session {s.id}: {_source_label(cfg)} at {cfg['fps']:g} fps -> {s.run_dir}", flush=True)
@@ -772,6 +850,8 @@ class Manager:
         if self.current is not None:
             with self.op:
                 self._retire(self.current)
+        if self.student is not None:
+            self.student.close()
 
 
 # ------------------------------------------------------------------ server
@@ -900,13 +980,21 @@ def main():
                     help="run the trackers one after another (as offline) instead of on threads")
     ap.add_argument("--no-pipeline", action="store_true",
                     help="track and solve one frame at a time (no overlap between frames)")
+    ap.add_argument("--body", default="pipeline", choices=list(BODIES),
+                    help="student: body joints and hands from the distilled student + causal temporal head "
+                         "(mocap.distill.live_student, a .venv-trt sidecar); root, head, face from the pipeline")
+    ap.add_argument("--student", default=os.path.join(ROOT, "out", "distill", "runs", "dec18_full", "best.pt"))
+    ap.add_argument("--student-head", default=os.path.join(ROOT, "out", "distill", "temporal", "runs", "dec19_base_L0",
+                                                           "best.pt"),
+                    help="temporal head ('' for none). Default L0 (no lookahead): 84/100 ms p50/p95 at 26 fps; "
+                         "dec19_base_L1 waits one frame for 11%% fewer pops, 122/139 ms")
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--host", default="127.0.0.1")
     a = ap.parse_args()
     limit_malloc_arenas()
     defaults = {"fps": a.fps, "max_side": a.max_side, "window": a.window, "hands": a.hands,
                 "pose_model": a.pose_model, "loop": a.loop, "sequential": a.sequential, "pipeline": not a.no_pipeline,
-                "solver": a.solver}
+                "solver": a.solver, "body": a.body, "student": a.student, "student_head": a.student_head}
     os.makedirs(LIVE_DIR, exist_ok=True)
     cameras = probe_cameras()
     print(f"[live] cameras that open: {cameras or 'none'}", flush=True)
