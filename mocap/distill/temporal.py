@@ -170,7 +170,7 @@ def train(a):
         print(json.dumps(rec), flush=True)
     rng = np.random.default_rng(0)
     torch.manual_seed(0)
-    tr, va = load_split("train"), load_split("val")
+    tr, va = load_split(a.train_split), load_split("val")
     write({"event": "start", "train_frames": int(len(tr["s3"])), "train_tracks": int(len(tr["start"])),
            "val_frames": int(len(va["s3"])), "args": vars(a)})
     head = Head(a.lookahead).cuda()
@@ -225,6 +225,7 @@ def main(argv=None):
     t.add_argument("--lr", type=float, default=3e-4)
     t.add_argument("--noise", type=float, default=0.01, help="std (m) of noise added to the student's 3D input")
     t.add_argument("--val-every", type=int, default=2000)
+    t.add_argument("--train-split", default="train", help="(code tests only: val)")
     e = sub.add_parser("eval")
     e.add_argument("ckpt")
     a = ap.parse_args(argv)

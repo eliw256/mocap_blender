@@ -67,7 +67,8 @@ def limb_change(P):
     return float(np.degrees(np.arccos(np.clip((d[1:] * d[:-1]).sum(-1), -1, 1))).mean())
 
 
-def bedlam_sequences(m, per_scene=20, seed=0):
+def bedlam_sequences(m, per_scene=20, seed=0, head=None):
+    """head=None: the student per frame. With a temporal head: the student's outputs through it."""
     rng = np.random.default_rng(seed)
     errs, acc_err, acc_pred, acc_gt, lc_pred, lc_gt, n_frames = [], [], [], [], [], [], 0
     for name in T.VAL_SCENES:
@@ -81,7 +82,6 @@ def bedlam_sequences(m, per_scene=20, seed=0):
         for s0, s1 in zip(starts[:-1], starts[1:]):
             rows = order[s0:s1]
             ok = valid[rows] & (np.r_[1, np.diff(frame[rows])] == 1)
-            # longest run of valid, consecutive frames
             best, cur = (0, 0), 0
             for i, o in enumerate(ok):
                 cur = cur + 1 if o else 0
@@ -92,7 +92,16 @@ def bedlam_sequences(m, per_scene=20, seed=0):
         for rows in [tracks[i] for i in rng.choice(len(tracks), min(per_scene, len(tracks)), replace=False)]:
             fr = B.read_clip(sc, str(L["seq_names"][int(seq[rows[0]])]), bool(L["rotate"]), keep=frame[rows])
             crops = [B.crop_square(fr[int(frame[r])], L["center"][r], float(L["scale"][r]) * 200, S.RES) for r in rows]
-            pred = run(m, crops)
+            if head is None:
+                pred = run(m, crops)
+            else:
+                from .infer import run_student
+                from .temporal import apply_track
+                s3, s2, tok = run_student(m, crops)
+                Hh, Ww = fr[int(frame[rows[0]])].shape[:2]
+                box = np.array([[L["center"][r][0] / Ww, L["center"][r][1] / Hh, float(L["scale"][r]) * 200 / max(Ww, Hh)]
+                                for r in rows], np.float32)
+                pred = apply_track(head, s3, s2, tok, box)
             gt = np.asarray(L["kp3d"][rows]).astype(np.float32)
             gt = gt - (gt[:, 23] + gt[:, 24])[:, None] / 2
             errs.append(np.linalg.norm(pred - gt, axis=-1)[:, :33].mean(1) * 1000)
@@ -110,7 +119,7 @@ def bedlam_sequences(m, per_scene=20, seed=0):
             "limb_change_gt_deg": round(float(np.mean(lc_gt)), 2)}
 
 
-def real_clips(m, clips=None):
+def real_clips(m, clips=None, head=None, tag="student"):
     os.makedirs(WORK, exist_ok=True)
     clips = clips or sorted(os.path.basename(p).split(".")[0] for p in glob.glob(os.path.join(I.ROOT, "takes", "*.track.npz"))
                             if os.path.exists(os.path.join(I.STOCK, os.path.basename(p).split(".")[0] + ".mp4")))
@@ -119,8 +128,8 @@ def real_clips(m, clips=None):
         base = os.path.join(I.ROOT, "takes", clip + ".take.npz")
         if not os.path.exists(base):
             continue
-        rel = I.predict(None, clip, model=m)
-        tp = os.path.join(WORK, f"{clip}_student.take.npz")
+        rel = I.predict(None, clip, model=m, head=head)
+        tp = os.path.join(WORK, f"{clip}_{tag}.take.npz")
         I.to_take(rel, base, tp)
         st, pipe = dict(np.load(tp, allow_pickle=True)), dict(np.load(base, allow_pickle=True))
         fps = float(pipe["fps"])
@@ -131,7 +140,7 @@ def real_clips(m, clips=None):
             pm = dict(judge.appeal_metrics(stream.blender_motion(pipe, WORK, f"{clip}_pipeline"), fps, pipe)[0])
             pm["limb_change_deg"] = limb_change(pipe["joints"])
             json.dump(pm, open(pm_path, "w"))
-        sm = judge.appeal_metrics(stream.blender_motion(st, WORK, f"{clip}_student"), fps, st)[0]
+        sm = judge.appeal_metrics(stream.blender_motion(st, WORK, f"{clip}_{tag}"), fps, st)[0]
         a, b = limb_dirs(st["joints"]), limb_dirs(pipe["joints"])
         rows[clip] = {"fps": fps, "pops": [round(sm["pops"], 2), round(pm["pops"], 2)],
                       "jitter": [round(sm["jitter"], 4), round(pm["jitter"], 4)],
@@ -152,15 +161,20 @@ def main(argv=None):
     ap.add_argument("--tag")
     ap.add_argument("--out")
     ap.add_argument("--skip-real", action="store_true")
+    ap.add_argument("--head", help="a temporal head checkpoint (mocap.distill.temporal): evaluate student + head")
     a = ap.parse_args(argv)
     t0 = time.time()
     ck = torch.load(a.ckpt, map_location="cpu")
     m = load(a.ckpt)
-    rec = {"tag": a.tag or a.ckpt, "ckpt": a.ckpt, "train_step": int(ck.get("step", -1)),
-           "when": time.strftime("%Y-%m-%d %H:%M"), "bedlam_sequences": bedlam_sequences(m)}
+    head = None
+    if a.head:
+        from .temporal import load_head
+        head = load_head(a.head)
+    rec = {"tag": a.tag or a.ckpt, "ckpt": a.ckpt, "head": a.head, "train_step": int(ck.get("step", -1)),
+           "when": time.strftime("%Y-%m-%d %H:%M"), "bedlam_sequences": bedlam_sequences(m, head=head)}
     print(json.dumps(rec["bedlam_sequences"]), flush=True)
     if not a.skip_real:
-        rec["real_clips"] = real_clips(m)
+        rec["real_clips"] = real_clips(m, head=head, tag="head" if head is not None else "student")
     rec["minutes"] = round((time.time() - t0) / 60, 1)
     if a.out:
         with open(a.out, "a") as f:
