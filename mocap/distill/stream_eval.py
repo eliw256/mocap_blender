@@ -174,7 +174,8 @@ def main(argv=None):
            "when": time.strftime("%Y-%m-%d %H:%M"), "bedlam_sequences": bedlam_sequences(m, head=head)}
     print(json.dumps(rec["bedlam_sequences"]), flush=True)
     if not a.skip_real:
-        rec["real_clips"] = real_clips(m, head=head, tag="head" if head is not None else "student")
+        tag = "student" if head is None else "head_" + os.path.basename(os.path.dirname(os.path.abspath(a.head)))
+        rec["real_clips"] = real_clips(m, head=head, tag=tag)          # per-head file names in WORK
     rec["minutes"] = round((time.time() - t0) / 60, 1)
     if a.out:
         with open(a.out, "a") as f:

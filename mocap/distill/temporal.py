@@ -123,12 +123,58 @@ class Batches:
         return w, self.t["gt"][idx[:, HIST]].cuda().float()
 
 
-def seq_loss(pred, gt, n_out):
+# Segments whose direction drives an avatar bone the judge scores for pops (judge.LIMB_BONES):
+# upper arms, forearms, thighs, shins, feet, and per hand the two axes hand_frame builds the hand's
+# orientation from (wrist -> middle knuckle, index knuckle -> pinky knuckle).
+POP_SEGS = torch.tensor([(11, 13), (13, 15), (12, 14), (14, 16), (23, 25), (25, 27), (24, 26), (26, 28),
+                         (27, 31), (28, 32), (33, 42), (38, 50), (54, 63), (59, 71)])
+
+
+def segments(p):
+    return p[..., POP_SEGS[:, 1].to(p.device), :] - p[..., POP_SEGS[:, 0].to(p.device), :]
+
+
+def directions(p):
+    """Unit segment directions: their second difference is the angular acceleration in radians.
+    Either way of normalising can be gamed on its own: unit directions by stretching a segment (a
+    longer one turns less for the same point noise), the ground truth's lengths by shrinking it
+    (pg3: hands at 0.3-0.6 of their length, 61 mm). seq_loss's len_w term pins the lengths instead."""
+    v = segments(p)
+    return v / v.norm(dim=-1, keepdim=True).clamp_min(1e-3)
+
+
+def kp_weights(hand_w=1.0, arm_w=1.0, device="cuda"):
+    """Per-keypoint weight on the velocity / acceleration terms. A few mm of noise on a hand's
+    knuckles (9 cm from the wrist) is several degrees of hand rotation - a pop on the avatar -
+    yet next to nothing in an unweighted position loss."""
+    w = torch.ones(N_KP, device=device)
+    w[33:] = hand_w
+    w[[13, 14, 15, 16]] = arm_w                   # elbows, wrists
+    return w.view(1, 1, N_KP, 1)                  # body points keep weight 1
+
+
+def seq_loss(pred, gt, n_out, dir_w=0.0, pop_w=0.0, pop_thr=0.05, len_w=0.0, kpw=None):
+    """L1 position + velocity + acceleration (metres). dir_w: L1 on the angular acceleration of
+    segment directions vs. the ground truth's (radians / frame^2, the quantity judge pops count).
+    pop_w: hinge on any angular acceleration beyond max(ground truth's, pop_thr) - a pop.
+    len_w: L1 on those segments' lengths vs. the ground truth's (metres)."""
     p, g = pred.view(-1, n_out, N_KP, 3), gt.view(-1, n_out, N_KP, 3)
     pos = (p - g).abs().mean()
-    vel = (p.diff(dim=1) - g.diff(dim=1)).abs().mean()
-    acc = (p.diff(n=2, dim=1) - g.diff(n=2, dim=1)).abs().mean()
-    return pos + 2 * vel + 2 * acc, (float(pos), float(vel), float(acc))
+    kpw = 1.0 if kpw is None else kpw
+    vel = ((p.diff(dim=1) - g.diff(dim=1)).abs() * kpw).mean()
+    acc = ((p.diff(n=2, dim=1) - g.diff(n=2, dim=1)).abs() * kpw).mean()
+    loss = pos + 2 * vel + 2 * acc
+    dacc = pop = torch.zeros((), device=p.device)
+    if dir_w or pop_w:
+        ap, ag = directions(p).diff(n=2, dim=1), directions(g).diff(n=2, dim=1)
+        dacc = (ap - ag).abs().mean()
+        pop = torch.relu(ap.norm(dim=-1) - ag.norm(dim=-1).clamp_min(pop_thr)).mean()
+        loss = loss + dir_w * dacc + pop_w * pop
+    seg = torch.zeros((), device=p.device)
+    if len_w:
+        seg = (segments(p).norm(dim=-1) - segments(g).norm(dim=-1)).abs().mean()
+        loss = loss + len_w * seg
+    return loss, (float(pos), float(vel), float(acc), float(dacc), float(pop), float(seg))
 
 
 @torch.no_grad()
@@ -192,6 +238,7 @@ def train(a):
     opt = torch.optim.AdamW(head.parameters(), lr=a.lr, weight_decay=0.01)
     scaler = torch.amp.GradScaler("cuda")
     bt = Batches(tr, a.lookahead, rng, [k for k in inputs if k != "kp"])
+    kpw = kp_weights(a.hand_w, a.arm_w)
     best, t0 = float("inf"), time.time()
     for step in range(1, a.steps + 1):
         lr = a.lr * min(1.0, step / 500) * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * step / a.steps)))
@@ -200,7 +247,7 @@ def train(a):
         w, tgt = bt.sample(a.tracks, noise=a.noise)
         with torch.autocast("cuda", dtype=torch.float16):
             pred = head(w)
-        loss, parts = seq_loss(pred.float(), tgt, bt.n_out)
+        loss, parts = seq_loss(pred.float(), tgt, bt.n_out, a.dir_w, a.pop_w, a.pop_thr, a.len_w, kpw)
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
@@ -208,7 +255,7 @@ def train(a):
         scaler.step(opt)
         scaler.update()
         if step % 200 == 0:
-            write({"step": step, "loss": round(float(loss), 5), "pos_vel_acc_m": [round(p, 5) for p in parts],
+            write({"step": step, "loss": round(float(loss), 5), "pos_vel_acc_dir_pop_len": [round(p, 5) for p in parts],
                    "lr": round(lr, 7), "minutes": round((time.time() - t0) / 60, 1)})
         if step % a.val_every == 0 or step == a.steps:
             v = evaluate(head, va)
@@ -246,6 +293,12 @@ def main(argv=None):
     t.add_argument("--tracks", type=int, default=48, help="tracks per batch (x16 consecutive targets)")
     t.add_argument("--lr", type=float, default=3e-4)
     t.add_argument("--noise", type=float, default=0.01, help="std (m) of noise added to the student's 3D input")
+    t.add_argument("--dir-w", type=float, default=0.0, help="weight of the segment-direction acceleration loss")
+    t.add_argument("--pop-w", type=float, default=0.0, help="weight of the pop hinge (direction accel over threshold)")
+    t.add_argument("--pop-thr", type=float, default=0.05, help="pop hinge threshold, rad/frame^2 (judge: 6 deg = 0.105)")
+    t.add_argument("--hand-w", type=float, default=1.0, help="velocity/acceleration weight on the hand points")
+    t.add_argument("--arm-w", type=float, default=1.0, help="velocity/acceleration weight on elbows and wrists")
+    t.add_argument("--len-w", type=float, default=0.0, help="weight of the segment-length loss (pins lengths)")
     t.add_argument("--val-every", type=int, default=2000)
     t.add_argument("--train-split", default="train", help="(code tests only: val)")
     t.add_argument("--inputs", default="kp+sig", help="kp, plus any of sig, cls, tok, joined by +")
