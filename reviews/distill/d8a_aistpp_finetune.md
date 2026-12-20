@@ -49,10 +49,22 @@ are used; a guard in `mocap/distill/aistpp_train.py` refuses them.
 | + head L1, before → after | 3.47 → **2.73** | 0.162 → **0.137** | 49.3 → 50.4 | 7.6 → 8.2 |
 
 **Reading:**
-- **Real video got better everywhere.** For the live default (head L0): PA 58.8 → 56.4, acceleration error
-  23.2 → 16.6, real-clip pops 3.89 → 2.93. That's a quarter fewer pops, and the gap to the offline pipeline's 1.67
-  shrinks by 43%.
-  - The 30 clips include 5 non-AIST clips. The pops fell there too, so this is not only the shared studio.
+- **AIST studio video got better on every measure.** For the live default (head L0): PA 58.8 → 56.4, acceleration
+  error 23.2 → 16.6, 30-clip pops 3.89 → 2.93.
+- **Not on the 5 non-AIST clips.** Their pops (head L0) are unchanged on average, 0.72 → 0.74:
+
+  | clip | before | after | offline |
+  |---|---|---|---|
+  | dance | 0.23 | 0.17 | 0.05 |
+  | excited | 1.21 | 1.40 | 0.90 |
+  | expressions | 1.59 | 1.43 | 0.15 |
+  | phone | 0.21 | 0.23 | 0.19 |
+  | winner | 0.36 | 0.45 | 0.36 |
+
+  - The whole 30-clip pop gain comes from the 25 AIST clips (4.52 → 3.37), which share the training studio.
+  - **So this run shows the pipeline works and that real labels help where they match; it does not show a
+    general real-world gain.** An earlier version of this report said non-AIST pops fell too. That was wrong:
+    it hadn't been checked.
 - **BEDLAM cost:** +1.0–1.1 mm with the heads, +1.9 per frame. Inside the ≤ +2 mm limit.
 - **The heads now cost accuracy on real video.** The new student alone is 52.5 PA, but with a head it's 56.4 (L0)
   or 53.2 (L1). The heads also shrink limbs to 0.90× GT, against 0.94× for the student.
@@ -65,17 +77,19 @@ are used; a guard in `mocap/distill/aistpp_train.py` refuses them.
 ## Caveats
 
 - **Same studio.** AIST++ training and eval share the studio (backgrounds, lighting, camera rig), different dancers.
-  The AIST++ gain is therefore an upper bound on what real-world footage would show. The pops on non-AIST clips
-  and EMDB (D5a, once registered) are the honest checks.
+  The AIST++ gain is therefore an upper bound on what real-world footage would show. On the non-AIST clips there is
+  no gain (above). EMDB (D5a, once registered) is the honest check.
 - **Dance only, body only.** This doesn't teach the student about desks, seated poses, webcams or hands.
 
 ## Next (suggested)
 
 1. **Head on real sequences:** add the AIST++ training tracks (with their smooth SMPL-X GT) to the head's data,
    and retrain L0 / L1 (~2 h). This should remove the head's accuracy cost on real video.
-2. **Switch live to the new student + heads** once (1) is in. Today's numbers already beat the live default on
-   every real-video metric; it's a one-line default change. Engine: `out/distill/trt/dec20_aist_best.plan`.
-3. RICH / EgoBody (registration) for non-dance real footage.
+2. **Don't switch live to this student yet:** on non-AIST footage it is no better. Wait for non-studio real data
+   (RICH / EgoBody, or Eli's own recordings), and judge on EMDB and the non-AIST clips.
+3. RICH / EgoBody (registration) for non-dance, non-studio real footage: the variety AIST++ lacks.
+4. Demo: `renders/aistpp_finetune_demo.mp4` (local): an AIST eval clip (7.71 → 4.40 pops), then `excited`
+   (non-AIST, 1.21 → 1.40).
 
 ## Reproduce
 
