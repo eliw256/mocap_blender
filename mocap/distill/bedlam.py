@@ -200,20 +200,50 @@ def build_scene(scene_dir, lab):
     return path
 
 
-def read_clip(scene_dir, seq_name, rotate, last=None, threads=0):
+def labels_mm(scene_dir):
+    """labels.npz as memory-mapped .npy files (written once to scene_dir/labels_mm/), so loader
+    workers share one copy through the page cache instead of each holding all 5 M rows; plus
+    valid rows grouped by sequence: vrows[voff[i]:voff[i+1]] are sequence vseq[i]'s valid rows."""
+    d = os.path.join(scene_dir, "labels_mm")
+    if not os.path.exists(os.path.join(d, "voff.npy")):
+        os.makedirs(d, exist_ok=True)
+        with np.load(os.path.join(scene_dir, "labels.npz")) as z:
+            for k in z.files:
+                np.save(os.path.join(d, k + ".npy"), z[k])
+            v = np.flatnonzero(z["valid"])
+            seq = z["seq"][v]
+        order = np.argsort(seq, kind="stable")
+        v, seq = v[order], seq[order]
+        starts = np.r_[0, np.flatnonzero(np.diff(seq)) + 1]
+        np.save(os.path.join(d, "vrows.npy"), v.astype(np.int64))
+        np.save(os.path.join(d, "vseq.npy"), seq[starts].astype(np.int64))
+        np.save(os.path.join(d, "voff.npy"), np.r_[starts, len(v)].astype(np.int64))
+    return {f[:-4]: np.load(os.path.join(d, f), mmap_mode="r") for f in os.listdir(d) if f.endswith(".npy")}
+
+
+def read_clip(scene_dir, seq_name, rotate, last=None, threads=0, keep=None):
     """Frames 0..last (default: all) of one video, upright, RGB. The MP4s have one keyframe, so
     any frame costs decoding from the start; stop at the last one needed. threads: FFmpeg decode
     threads (1 in loader workers, so they don't oversubscribe the CPU)."""
     path = os.path.join(scene_dir, "mp4", seq_name + ".mp4")
     cap = cv2.VideoCapture(path, cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, threads]) if threads else cv2.VideoCapture(path)
-    frames = []
-    while last is None or len(frames) <= last:
+    keep = None if keep is None else {int(k) for k in keep}
+    if keep is not None and last is None:
+        last = max(keep)
+    frames, i = ({} if keep is not None else []), 0
+    while last is None or i <= last:
         ok, f = cap.read()
         if not ok:
             break
-        if rotate and f.shape[1] > f.shape[0]:      # PNG layout: portrait stored rotated
-            f = cv2.rotate(f, cv2.ROTATE_90_CLOCKWISE)      # (the MP4s are already upright 720x1280)
-        frames.append(f[..., ::-1])
+        if keep is None or i in keep:              # keep=: only the frames that will be used
+            if rotate and f.shape[1] > f.shape[0]:      # PNG layout: portrait stored rotated
+                f = cv2.rotate(f, cv2.ROTATE_90_CLOCKWISE)      # (the MP4s are already upright 720x1280)
+            f = f[..., ::-1]
+            if keep is None:
+                frames.append(f)
+            else:
+                frames[i] = f
+        i += 1
     return frames
 
 
