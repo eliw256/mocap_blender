@@ -41,7 +41,41 @@ def boxes(px, size, W, H):
     return out
 
 
-def predict(ckpt, clip, bs=16, model=None):
+@torch.no_grad()
+def run_student(m, crops, bs=16):
+    """crops (n, 384, 384, 3) uint8 -> the student's 3D (n,75,3), 2D (n,75,2), head token (n,768)."""
+    s3, s2, tok, cls = [], [], [], []
+    for i in range(0, len(crops), bs):
+        x = S.to_input(np.stack(crops[i:i + bs]))
+        with torch.autocast("cuda", dtype=torch.float16):
+            if x.shape[-1] != m.side:
+                x = torch.nn.functional.interpolate(x, size=(m.side, m.side), mode="bilinear", align_corners=False)
+            ff = m.bb.forward_features(x)
+            h = m.dec(m.query.expand(x.shape[0], -1, -1), m.proj(ff["x_norm_patchtokens"]) + m.pos)[:, 0]
+            y = m.out(h).view(-1, m.n, 5)
+        s3.append(y[..., :3].float().cpu().numpy())
+        s2.append(y[..., 3:].float().cpu().numpy())
+        tok.append(h.float().cpu().numpy())
+        cls.append(ff["x_norm_clstoken"].float().cpu().numpy())
+    return np.concatenate(s3), np.concatenate(s2), np.concatenate(tok), np.concatenate(cls)
+
+
+def head_inputs(head_pair, tok, cls):
+    """Extra inputs a temporal head needs, from the student's token / CLS (sigma via its head)."""
+    h, sh = head_pair
+    extra = {}
+    if "sig" in h.inputs:
+        from .sigma import apply as sig_apply
+        extra["sig"] = sig_apply(sh, tok)
+    if "cls" in h.inputs:
+        extra["cls"] = cls
+    if "tok" in h.inputs:
+        extra["tok"] = tok
+    return extra
+
+
+def predict(ckpt, clip, bs=16, model=None, head=None):
+    """The student's 3D for every frame of a clip; with head=(temporal head, sigma head), its output."""
     trk = np.load(os.path.join(ROOT, "takes", clip + ".track.npz"))
     info = probe(os.path.join(STOCK, clip + ".mp4"))
     W, H = info.scaled_size(1280)
@@ -50,22 +84,17 @@ def predict(ckpt, clip, bs=16, model=None):
     if m is None:
         m = S.Student("dinov2_vitb14", dropout=0.1).cuda().eval()
         m.load_state_dict(torch.load(ckpt, map_location="cuda")["model"])
-    P3, crops = [], []
-
-    def flush():
-        with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
-            p3, _ = m(S.to_input(np.stack(crops)))
-        P3.append(p3.float().cpu().numpy())
-        crops.clear()
     from .bedlam import crop_square
+    crops = []
     for fi, frame in read_frames(info, 1280, 0, len(bx)):
         c, side = bx[fi]
         crops.append(crop_square(np.ascontiguousarray(frame), c, side, S.RES))
-        if len(crops) == bs:
-            flush()
-    if crops:
-        flush()
-    return np.concatenate(P3)
+    s3, s2, tok, cls = run_student(m, crops, bs)
+    if head is None:
+        return s3
+    from .temporal import apply_track
+    box = np.array([[c[0] / W, c[1] / H, side / max(W, H)] for c, side in bx[:len(s3)]], np.float32)
+    return apply_track(head[0], s3, s2, box, **head_inputs(head, tok, cls))
 
 
 def to_take(rel, base, out):
