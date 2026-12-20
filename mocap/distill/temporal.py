@@ -29,7 +29,7 @@ import numpy as np
 import torch
 from torch import nn
 
-DATA = "/home/eli/Documents/mocap_blender/out/distill/temporal"
+DATA = os.environ.get("MOCAP_TEMPORAL_DATA", "/home/eli/Documents/mocap_blender/out/distill/temporal")
 RUNS = os.path.join(DATA, "runs")
 HIST, N_KP, TOK = 30, 75, 768
 

@@ -185,7 +185,7 @@ def blender_to_cam(P, pitch_deg):
     return np.einsum("ji,...j->...i", R, mp)                         # R^T
 
 
-def predictions(clip, n, ckpt=None, tag=""):
+def predictions(clip, n, ckpt=None, tag="", heads=None):
     """{model: (n, 17, 3) camera-axes metres in COCO order (NaN = no output)}, cached in out/aistpp/work."""
     out = {}
     ckpt = ckpt or CKPT
@@ -200,7 +200,7 @@ def predictions(clip, n, ckpt=None, tag=""):
     global _ENG, _HEADS
     if "_ENG" not in globals():
         _ENG = EngineStudent(ckpt)
-        _HEADS = {k: load_head(v) for k, v in HEADS.items()}
+        _HEADS = {k: load_head(v) for k, v in (heads or HEADS).items()}
     rel = infer.predict(ckpt, clip, model=_ENG)
     out["student"] = rel[:n, idx]
     for k, h in _HEADS.items():
@@ -281,7 +281,10 @@ def evaluate(a):
     rows = {}
     for clip in sorted(al):
         gt, _ = gt_camera(clip, al[clip])
-        pred = predictions(clip, len(gt), a.ckpt, a.tag)
+        heads = None
+        if a.heads_dir:
+            heads = {f"head_L{L}": os.path.join(a.heads_dir, f"{a.heads_prefix}_L{L}", "best.pt") for L in (0, 1)}
+        pred = predictions(clip, len(gt), a.ckpt, a.tag, heads)
         rows[clip] = {k: score(v, gt) for k, v in pred.items()}
         print(clip, {k: (v["mpjpe12"], v["pa_mpjpe12"], v["limb_deg"], v["accel_err"]) for k, v in rows[clip].items()},
               flush=True)
@@ -306,6 +309,8 @@ def main(argv=None):
     e = sub.add_parser("eval")
     e.add_argument("--ckpt", default=CKPT, help="student checkpoint (needs its TensorRT engine: live_student export)")
     e.add_argument("--tag", default="", help="suffix for the cache and result files")
+    e.add_argument("--heads-dir", help="temporal head runs folder (default: the D4 heads)")
+    e.add_argument("--heads-prefix", default="aist_base", help="head run names: <prefix>_L0, <prefix>_L1")
     a = ap.parse_args(argv)
     {"align": align, "check": check, "eval": evaluate}[a.cmd](a)
 

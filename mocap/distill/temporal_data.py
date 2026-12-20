@@ -26,7 +26,7 @@ from . import bedlam as B
 from . import smoke as S
 from . import train as T
 
-OUT = "/home/eli/Documents/mocap_blender/out/distill/temporal"
+OUT = os.environ.get("MOCAP_TEMPORAL_DATA", "/home/eli/Documents/mocap_blender/out/distill/temporal")
 
 
 def tracks_for(scene, min_len=64, max_len=300):
