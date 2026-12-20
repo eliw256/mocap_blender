@@ -47,7 +47,7 @@ def scenes(split):
 
 
 def sample(img, L, r, rng, aug):
-    """One crop + targets. aug: jitter the box, flip, colour."""
+    """One crop + targets + per-point loss weights (a scene's `mask`, else all 1). aug: jitter the box, flip, colour."""
     c, side = L["center"][r].astype(np.float64), float(L["scale"][r]) * 200
     if aug:
         side *= rng.uniform(0.85, 1.2)
@@ -56,10 +56,12 @@ def sample(img, L, r, rng, aug):
     P = L["kp3d"][r].astype(np.float32)
     rel = P - (P[S.L_HIP] + P[S.R_HIP]) / 2
     uv = ((L["kp2d"][r] - c) / (side / 2)).astype(np.float32)
+    w = np.asarray(L["mask"], np.float32) if "mask" in L else np.ones(B.N_KP, np.float32)
     if aug:
         if rng.random() < 0.5:
             crop = crop[:, ::-1]
             rel, uv = rel[FLIP] * np.array([-1, 1, 1], np.float32), uv[FLIP] * np.array([-1, 1], np.float32)
+            w = w[FLIP]
         f = crop.astype(np.float32)
         f = (f - f.mean()) * rng.uniform(0.7, 1.3) + f.mean() * rng.uniform(0.7, 1.3)      # contrast, brightness
         g = f.mean(-1, keepdims=True)
@@ -68,28 +70,36 @@ def sample(img, L, r, rng, aug):
             k = int(rng.choice([3, 5]))
             f = cv2.GaussianBlur(f, (k, k), 0)
         crop = np.clip(f, 0, 255).astype(np.uint8)
-    return np.ascontiguousarray(crop), rel, uv
+    return np.ascontiguousarray(crop), rel, uv, w
 
 
 class TrainStream(torch.utils.data.IterableDataset):
     """Each worker: decode a random clip, take up to k body-frames from it, push them through a
     shuffle buffer so a batch mixes many clips."""
 
-    def __init__(self, k=16, buffer=384, seed=0):
+    def __init__(self, k=16, buffer=384, seed=0, extra=(), extra_weight=0.0):
         self.k, self.buffer, self.seed = k, buffer, seed
+        self.extra, self.extra_weight = list(extra), extra_weight     # real-video scenes (e.g. AIST++), by share of clips
 
     def __iter__(self):
         cv2.setNumThreads(1)
         wi = torch.utils.data.get_worker_info()
         rng = np.random.default_rng(self.seed + 1000 * (wi.id if wi else 0) + int(time.time()))
-        names = scenes("train")
-        Ls = [B.labels_mm(os.path.join(SCENES_DIR, n)) for n in names]       # shared, memory-mapped
+        paths = [os.path.join(SCENES_DIR, n) for n in scenes("train")]
+        Ls = [B.labels_mm(p) for p in paths]                                  # shared, memory-mapped
         w = np.array([len(L["vrows"]) for L in Ls], float)
         w /= w.sum()
+        xLs = [B.labels_mm(p) for p in self.extra]
+        xw = np.array([len(L["vrows"]) for L in xLs], float)
+        xw = xw / xw.sum() if len(xw) else xw
         buf = []
         while True:
-            j = rng.choice(len(names), p=w)
-            L, sc = Ls[j], os.path.join(SCENES_DIR, names[j])
+            if xLs and rng.random() < self.extra_weight:
+                j = rng.choice(len(xLs), p=xw)
+                L, sc = xLs[j], self.extra[j]
+            else:
+                j = rng.choice(len(paths), p=w)
+                L, sc = Ls[j], paths[j]
             i = int(np.searchsorted(L["voff"], rng.integers(len(L["vrows"])), side="right")) - 1   # a sequence, by valid rows
             same = np.asarray(L["vrows"][L["voff"][i]:L["voff"][i + 1]])
             rows = np.sort(rng.choice(same, min(self.k, len(same)), replace=False))
@@ -157,8 +167,9 @@ class PassStream(torch.utils.data.IterableDataset):
 
 
 def collate(items):
-    x, y3, y2 = zip(*items)
-    return torch.from_numpy(np.stack(x)), torch.from_numpy(np.stack(y3)), torch.from_numpy(np.stack(y2))
+    x, y3, y2, w = zip(*items)
+    return (torch.from_numpy(np.stack(x)), torch.from_numpy(np.stack(y3)), torch.from_numpy(np.stack(y2)),
+            torch.from_numpy(np.stack(w)))
 
 
 def val_set(n_per_scene, path):
@@ -178,7 +189,7 @@ def val_set(n_per_scene, path):
             frames = B.read_clip(os.path.join(SCENES_DIR, n), str(L["seq_names"][si]), bool(L["rotate"]),
                                  last=max(int(L["frame"][r]) for r in rs))
             for r in rs:
-                x, a, b = sample(frames[int(L["frame"][r])], L, r, rng, aug=False)
+                x, a, b, _ = sample(frames[int(L["frame"][r])], L, r, rng, aug=False)
                 xs.append(x)
                 y3s.append(a)
                 y2s.append(b)
@@ -236,6 +247,8 @@ def main(argv=None):
     ap.add_argument("--freeze-blocks", type=int, default=0,
                     help="freeze the patch embedding and the first N backbone blocks (2070, batch 12: 6 -> 1.4x)")
     ap.add_argument("--compile", action="store_true", help="torch.compile the model for training steps")
+    ap.add_argument("--extra-scenes", default="", help="comma-separated extra scene dirs (real video, e.g. AIST++)")
+    ap.add_argument("--extra-weight", type=float, default=0.5, help="share of decoded clips from --extra-scenes")
     a = ap.parse_args(argv)
     run = os.path.join(RUNS, a.name)
     os.makedirs(run, exist_ok=True)
@@ -300,7 +313,10 @@ def main(argv=None):
            "val_crops": len(val[0]), "args": vars(a)})
     # spawn, not fork: the parent has run OpenCV/FFmpeg decode threads (validation set) and CUDA, and
     # forked workers inherited a held lock and slept forever (dec17_short, first launch)
-    ds = TrainStream(buffer=a.buffer) if not pass_path else \
+    extra = [p for p in a.extra_scenes.split(",") if p]
+    for p in extra:
+        B.labels_mm(p)
+    ds = TrainStream(buffer=a.buffer, extra=extra, extra_weight=a.extra_weight) if not pass_path else \
         PassStream(pass_path, skip=int(step * a.batch / max(1, len(z["rows"]) / n_items)), buffer=a.buffer)
     dl = torch.utils.data.DataLoader(ds, batch_size=a.batch, num_workers=a.workers,
                                      collate_fn=collate, prefetch_factor=2, persistent_workers=True,
@@ -310,16 +326,18 @@ def main(argv=None):
     while step < a.steps and not stop["now"]:
         tw = time.time()
         try:
-            x, y3, y2 = next(it)
+            x, y3, y2, wk = next(it)
         except StopIteration:                          # --one-pass: every item used
             break
         wait += time.time() - tw
         y3, y2 = y3.cuda(non_blocking=True), y2.cuda(non_blocking=True)
+        wk = wk.cuda(non_blocking=True)[..., None]          # (B, 75, 1) per-point loss weights
         for g in opt.param_groups:
             g["lr"] = lr_at(step, a.steps, a.warmup, g["base"])
         with torch.autocast("cuda", dtype=torch.float16):
             p3, p2 = fwd(S.to_input(x))
-            loss = (p3.float() - y3).abs().mean() + (p2.float() - y2).abs().mean()
+            loss = ((p3.float() - y3).abs() * wk).sum() / (wk.sum() * 3) + \
+                ((p2.float() - y2).abs() * wk).sum() / (wk.sum() * 2)
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
