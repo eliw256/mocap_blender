@@ -45,6 +45,8 @@ def load(ckpt):
 
 @torch.no_grad()
 def run(m, crops, bs=16):
+    if hasattr(m, "run_crops"):                    # live_student.EngineStudent (--trt)
+        return m.run_crops(crops)[0]
     out = []
     for i in range(0, len(crops), bs):
         with torch.autocast("cuda", dtype=torch.float16):
@@ -181,6 +183,8 @@ def main(argv=None):
     if not a.skip_real:
         tag = "student" if head is None else "head_" + os.path.basename(os.path.dirname(os.path.abspath(a.head)))
         tag += "_trt" if a.trt else ""
+        run = os.path.basename(os.path.dirname(os.path.abspath(a.ckpt)))
+        tag += "" if run == "dec18_full" else "_" + run                 # another student: its own work files
         rec["real_clips"] = real_clips(m, head=head, tag=tag)          # per-head file names in WORK
     rec["minutes"] = round((time.time() - t0) / 60, 1)
     if a.out:

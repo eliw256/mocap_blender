@@ -185,10 +185,11 @@ def blender_to_cam(P, pitch_deg):
     return np.einsum("ji,...j->...i", R, mp)                         # R^T
 
 
-def predictions(clip, n):
+def predictions(clip, n, ckpt=None, tag="", heads=None):
     """{model: (n, 17, 3) camera-axes metres in COCO order (NaN = no output)}, cached in out/aistpp/work."""
     out = {}
-    cache = os.path.join(OUT, f"{clip}_pred.npz")
+    ckpt = ckpt or CKPT
+    cache = os.path.join(OUT, f"{clip}_pred{tag}.npz")
     idx = [COCO2MP[i] for i in range(17)]
     if os.path.exists(cache):
         z = np.load(cache)
@@ -198,12 +199,12 @@ def predictions(clip, n):
     from .temporal import load_head
     global _ENG, _HEADS
     if "_ENG" not in globals():
-        _ENG = EngineStudent(CKPT)
-        _HEADS = {k: load_head(v) for k, v in HEADS.items()}
-    rel = infer.predict(CKPT, clip, model=_ENG)
+        _ENG = EngineStudent(ckpt)
+        _HEADS = {k: load_head(v) for k, v in (heads or HEADS).items()}
+    rel = infer.predict(ckpt, clip, model=_ENG)
     out["student"] = rel[:n, idx]
     for k, h in _HEADS.items():
-        out[k] = infer.predict(CKPT, clip, model=_ENG, head=h)[:n, idx]
+        out[k] = infer.predict(ckpt, clip, model=_ENG, head=h)[:n, idx]
     for k in ("pipeline", "livepipe"):
         p = os.path.join(WORK, f"{clip}_{k}.take.npz")
         if not os.path.exists(p):
@@ -280,11 +281,14 @@ def evaluate(a):
     rows = {}
     for clip in sorted(al):
         gt, _ = gt_camera(clip, al[clip])
-        pred = predictions(clip, len(gt))
+        heads = None
+        if a.heads_dir:
+            heads = {f"head_L{L}": os.path.join(a.heads_dir, f"{a.heads_prefix}_L{L}", "best.pt") for L in (0, 1)}
+        pred = predictions(clip, len(gt), a.ckpt, a.tag, heads)
         rows[clip] = {k: score(v, gt) for k, v in pred.items()}
         print(clip, {k: (v["mpjpe12"], v["pa_mpjpe12"], v["limb_deg"], v["accel_err"]) for k, v in rows[clip].items()},
               flush=True)
-    json.dump(rows, open(os.path.join(OUT, "eval.json"), "w"), indent=1)
+    json.dump(rows, open(os.path.join(OUT, f"eval{a.tag}.json"), "w"), indent=1)
     keys = ["mpjpe12", "r_mpjpe12", "pa_mpjpe12", "mpjpe17", "limb_deg", "accel_err", "accel", "accel_gt",
             "limb_len_ratio"]
     summ = {}
@@ -294,7 +298,7 @@ def evaluate(a):
             summ[mdl] = {k: round(float(np.mean([h[k] for h in have])), 2) for k in keys}
             summ[mdl]["clips"] = len(have)
     print(json.dumps(summ, indent=1))
-    json.dump(summ, open(os.path.join(OUT, "summary.json"), "w"), indent=1)
+    json.dump(summ, open(os.path.join(OUT, f"summary{a.tag}.json"), "w"), indent=1)
 
 
 def main(argv=None):
@@ -302,7 +306,11 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("align")
     sub.add_parser("check")
-    sub.add_parser("eval")
+    e = sub.add_parser("eval")
+    e.add_argument("--ckpt", default=CKPT, help="student checkpoint (needs its TensorRT engine: live_student export)")
+    e.add_argument("--tag", default="", help="suffix for the cache and result files")
+    e.add_argument("--heads-dir", help="temporal head runs folder (default: the D4 heads)")
+    e.add_argument("--heads-prefix", default="aist_base", help="head run names: <prefix>_L0, <prefix>_L1")
     a = ap.parse_args(argv)
     {"align": align, "check": check, "eval": evaluate}[a.cmd](a)
 
