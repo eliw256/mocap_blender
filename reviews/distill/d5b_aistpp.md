@@ -23,7 +23,7 @@ Attribution: AIST++ (Li et al., ICCV 2021), AIST Dance Video Database (Tsuchida 
 - **Space.** GT was moved into camera c01's frame with AIST++'s calibration. Reprojected onto the clip it lands a
   **median 5–7 px** from MediaPipe's 2D points on 1080p frames (11 px on the worst clip). GT covers every frame.
 
-## Results (25 clips, 8,442 frames, 12 limb joints, hip-midpoint centred)
+## Results (25 clips, 9,372 frames, 12 limb joints, hip-midpoint centred)
 
 | model | MPJPE mm | rotation-aligned mm | **PA-MPJPE mm** | **limb direction °** | **accel error** | accel (GT 13.8) |
 |---|---|---|---|---|---|---|
