@@ -1,0 +1,18 @@
+{
+ "res": 384,
+ "train_step_bs8": {
+  "ms": 266.8,
+  "crops_per_s": 30.0,
+  "max_mem_gb": 4.45
+ },
+ "train_step_bs12": {
+  "ms": 371.9,
+  "crops_per_s": 32.3,
+  "max_mem_gb": 5.58
+ },
+ "train_step_bs16": "out of memory (8 GB)",
+ "loader_8_workers": {
+  "crops_per_s": 162.2,
+  "crops_per_clip": 32
+ }
+}
