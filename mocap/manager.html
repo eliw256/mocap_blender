@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mocap control</title>
+<style>
+  :root { --bg:#f6f6f4; --panel:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#e3e3de;
+          --accent:#d9480f; --ok:#2b8a3e; --warn:#b7791f; --field:#fff; --chip:#efefeb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --panel:#1f1f1d; --ink:#ecece8; --mute:#9a9a93; --line:#33332f;
+            --accent:#ff8a4c; --ok:#69db7c; --warn:#f0b429; --field:#151514; --chip:#2a2a27; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:16px; }
+  header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  h1 { font-size:20px; margin:0; }
+  h2 { font-size:13px; font-weight:600; color:var(--mute); margin:0 0 10px; text-transform:uppercase; letter-spacing:.05em; }
+  .mute { color:var(--mute); } .small { font-size:12px; }
+  .grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:16px; align-items:start; }
+  @media (max-width:860px) { .grid { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0; }
+  .stack > * + * { margin-top:12px; }
+  button, select, input { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line);
+                          border-radius:6px; padding:4px 8px; }
+  button { cursor:pointer; padding:4px 12px; }
+  button:disabled, select:disabled, input:disabled { opacity:.45; cursor:default; }
+  button.go:not(:disabled) { background:var(--ok); border-color:var(--ok); color:var(--bg); font-weight:600; }
+  button.stop:not(:disabled) { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  a.btn { display:inline-block; text-decoration:none; color:var(--ink); border:1px solid var(--line); border-radius:6px;
+          padding:4px 12px; }
+  .pill { font-size:11px; font-weight:700; padding:2px 9px; border-radius:999px; border:1px solid currentColor;
+          color:var(--mute); text-transform:uppercase; letter-spacing:.05em; white-space:nowrap; }
+  .pill.running { color:var(--ok); } .pill.starting, .pill.stopping, .pill.booting { color:var(--warn); }
+  .pill.error, .pill.ended, .pill.down { color:var(--accent); }
+  .chip { font-size:12px; background:var(--chip); border-radius:999px; padding:1px 8px; white-space:nowrap; }
+  .chip.student { color:var(--ok); font-weight:600; }
+  .server { border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .server.viewport { border-left:4px solid var(--warn); }
+  .srvhead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .srvhead .port { font-size:17px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .srvhead .sp { flex:1; }
+  .meta { margin:4px 0 8px; overflow-wrap:anywhere; }
+  .stats { display:flex; gap:6px 18px; flex-wrap:wrap; margin:6px 0 10px; font-variant-numeric:tabular-nums; }
+  .stats b { color:var(--ink); } .stats span { color:var(--mute); }
+  .stats .bad b { color:var(--accent); } .stats .good b { color:var(--ok); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .row label { color:var(--mute); display:flex; gap:4px; align-items:center; }
+  .srcsel { max-width:300px; min-width:0; }
+  .err-line { color:var(--accent); font-size:12px; margin-top:2px; overflow-wrap:anywhere; }
+  input[type=number] { width:72px; }
+  .msg { font-size:12px; color:var(--mute); overflow-wrap:anywhere; min-height:1em; }
+  .msg.err { color:var(--accent); }
+  .cam { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-top:1px solid var(--line); }
+  .cam:first-of-type { border-top:0; }
+  .dot { width:10px; height:10px; border-radius:50%; margin-top:5px; flex:none; background:var(--ok); }
+  .dot.busy { background:var(--warn); }
+  .empty { color:var(--mute); padding:8px 0; }
+  pre.log { background:var(--field); border:1px solid var(--line); border-radius:6px; padding:8px; max-height:260px;
+            overflow:auto; font-size:11px; line-height:1.35; white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; }
+  form.new .row + .row { margin-top:8px; }
+  form.new label.full { flex:1 1 100%; min-width:0; }
+  form.new label.full select { flex:1; min-width:0; width:100%; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Mocap control</h1>
+    <span class="mute small" id="updated">connecting…</span>
+  </header>
+  <div class="grid">
+    <section class="panel" aria-labelledby="h-srv">
+      <h2 id="h-srv">Live servers</h2>
+      <div id="servers" class="stack"><div class="empty">Looking for servers…</div></div>
+    </section>
+    <div class="stack">
+      <section class="panel" aria-labelledby="h-cam">
+        <div class="row" style="justify-content:space-between; margin-bottom:6px">
+          <h2 id="h-cam" style="margin:0">Webcams</h2>
+          <button id="rescan" title="List webcams again and ask each server to look again">↻ Find webcams</button>
+        </div>
+        <div id="cams"><div class="empty">…</div></div>
+        <div class="msg" id="cammsg"></div>
+      </section>
+      <section class="panel" aria-labelledby="h-new">
+        <h2 id="h-new">Start a server</h2>
+        <form class="new" id="newform">
+          <div class="row">
+            <label>port <input type="number" id="nport" min="1024" max="65535"></label>
+            <label>body <select id="nbody"><option value="student">student</option><option value="pipeline">pipeline</option></select></label>
+            <label>fps <input type="number" id="nfps" min="1" max="60" value="30"></label>
+          </div>
+          <div class="row"><label class="full">code <select id="ncheckout"></select></label></div>
+          <div class="row">
+            <label>start on <select id="ncam"></select></label>
+            <button class="go" type="submit" id="nstart">Start server</button>
+          </div>
+          <div class="msg" id="newmsg"></div>
+        </form>
+      </section>
+    </div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let S = null, busy = new Set(), msgs = {}, openLogs = new Set(), formTouched = false;
+const store = {get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+               set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
+
+async function api(url) {
+  const r = await fetch(url, {cache: "no-store"});
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((j && j.error) || `HTTP ${r.status}`);
+  return j;
+}
+const proxy = (port, path) => api(`/proxy?port=${port}&path=${encodeURIComponent(path)}`);
+
+function camLabel(c) { return `${c.name} (${c.dev})`; }
+function camByIndex(i) { return S && S.webcams.find(c => c.index === i); }
+
+function sourceOptions(sv) {
+  const keep = store.get("mgr.src." + sv.port);
+  let h = "";
+  for (const c of S.webcams) {
+    const mine = c.held_by && c.held_by.port === sv.port;
+    const taken = c.held_by && !mine;
+    h += `<option value="camera:${c.index}" ${taken ? "disabled" : ""}>${esc(c.name)} · webcam ${c.index}${taken ? " (in use)" : ""}</option>`;
+  }
+  if (!S.webcams.length) h += `<option value="" disabled>no webcam found</option>`;
+  for (const v of (sv.videos || [])) h += `<option value="video:${esc(v)}">${esc(v.split("/").pop())}</option>`;
+  return {html: h, keep};
+}
+
+function serverCard(sv) {
+  const st = sv.reachable ? sv.status : (sv.error === "starting up…" ? "booting" : "down");
+  const active = ["starting", "running", "stopping"].includes(st);
+  const s = sv.session, f = sv.frame, b = busy.has(sv.port);
+  const src = s ? s.source : (sv.last ? `last: ${sv.last.source}` : "no session");
+  let stats = "";
+  if (f && st === "running") {
+    const lat = f.latency_ms, fps = f.fps;
+    stats = `<div class="stats">
+      <div class="${lat > 100 ? "bad" : "good"}"><span>delay</span> <b>${lat ?? "–"}</b> <span>ms</span></div>
+      <div><span>rate</span> <b>${fps ?? "–"}</b> <span>fps</span></div>
+      <div><span>person</span> <b>${f.person ? "yes" : "no"}</b></div>
+      <div><span>dropped</span> <b>${f.dropped ?? "–"}</b></div>
+      <div class="${f.blender ? "good" : ""}"><span>Blender</span> <b>${f.blender ? "connected" : "not connected"}</b></div>
+    </div>`;
+  }
+  const o = sourceOptions(sv);
+  const m = msgs[sv.port];
+  return `<article class="server ${sv.viewport ? "viewport" : ""}" data-port="${sv.port}">
+    <div class="srvhead">
+      <span class="port">:${sv.port}</span>
+      <span class="chip ${sv.body === "student" ? "student" : ""}">${esc(sv.body)}</span>
+      ${sv.viewport ? `<span class="chip" title="The Blender add-on's default live server">Blender default</span>` : ""}
+      <span class="pill ${st}">${esc(st)}</span>
+      <span class="sp"></span>
+      <a class="btn" href="${sv.url}" target="_blank" rel="noopener">Open viewer ↗</a>
+      <button class="stop" data-act="stopsrv" ${b ? "disabled" : ""}>Stop server</button>
+    </div>
+    <div class="meta small mute">${esc(sv.branch)} · ${esc(sv.checkout)} · pid ${sv.pid}</div>
+    <div class="small">${esc(src)}${s && s.config ? ` · ${s.config.fps} fps` : ""}${!sv.reachable && sv.error ? ` · <span class="mute">${esc(sv.error)}</span>` : ""}</div>
+    ${s && s.error ? `<div class="err-line">${esc(s.error)}${/camera/.test(s.error) ? " · check the cable, press Find webcams, then Start session" : ""}</div>` : ""}
+    ${stats}
+    <div class="row" style="margin-top:8px">
+      <select class="srcsel" data-role="src" aria-label="Source for :${sv.port}" ${active || b || !sv.reachable ? "disabled" : ""}>${o.html}</select>
+      <label>fps <input type="number" data-role="fps" min="1" max="60" value="${store.get("mgr.fps." + sv.port) || (sv.defaults && sv.defaults.fps) || 30}" ${active || b || !sv.reachable ? "disabled" : ""}></label>
+      <button class="go" data-act="startsess" ${active || b || !sv.reachable ? "disabled" : ""}>Start session</button>
+      <button class="stop" data-act="stopsess" ${!active || b ? "disabled" : ""}>Stop session</button>
+      <button data-act="log" ${sv.log ? "" : "disabled title='only servers started from this panel keep a log file'"}>${openLogs.has(sv.port) ? "Hide log" : "Log"}</button>
+    </div>
+    <div class="msg ${m && m.err ? "err" : ""}">${m ? esc(m.text) : ""}</div>
+    ${openLogs.has(sv.port) ? `<pre class="log" data-role="log">loading…</pre>` : ""}
+  </article>`;
+}
+
+function renderServers() {
+  const el = $("servers");
+  // don't redraw under the person's hands: skip while a source / fps control has focus
+  const ae = document.activeElement;
+  if (ae && el.contains(ae) && ["SELECT", "INPUT"].includes(ae.tagName)) return;
+  const sel = {};
+  el.querySelectorAll(".server").forEach(c => { const s = c.querySelector("[data-role=src]"); if (s) sel[c.dataset.port] = s.value; });
+  if (!S.servers.length && !S.exited.length) { el.innerHTML = `<div class="empty">No mocap.live server is running. Start one on the right.</div>`; return; }
+  const cards = S.servers.map(serverCard);
+  for (const e of S.exited) cards.push(`<div class="server"><div class="srvhead"><span class="port">:${e.port}</span>
+     <span class="pill error">exited</span><span class="mute small">exit code ${e.exit} · ${esc(e.checkout)}</span></div></div>`);
+  el.innerHTML = cards.join("");
+  el.querySelectorAll(".server").forEach(c => {
+    const s = c.querySelector("[data-role=src]"); if (!s) return;
+    const want = sel[c.dataset.port] || store.get("mgr.src." + c.dataset.port);
+    if (want && [...s.options].some(o => o.value === want && !o.disabled)) s.value = want;
+    else { const d = [...s.options].find(o => !o.disabled); if (d) s.value = d.value; }
+  });
+  for (const p of openLogs) loadLog(p);
+}
+
+function renderCams() {
+  const el = $("cams");
+  if (!S.webcams.length) { el.innerHTML = `<div class="empty">No webcam found. Plug one in, then press Find webcams.</div>`; return; }
+  el.innerHTML = S.webcams.map(c => {
+    const h = c.held_by;
+    const who = !h ? "free" : h.port ? `in use by server :${h.port}` : `in use by pid ${h.pid} (${esc(h.cmd)})`;
+    return `<div class="cam"><span class="dot ${h ? "busy" : ""}" aria-hidden="true"></span>
+      <div><div><b>${esc(c.name)}</b> <span class="mute small">webcam ${c.index} · ${esc(c.dev)} · USB ${esc(c.usb)}</span></div>
+      <div class="small ${h ? "" : "mute"}">${who}</div></div></div>`;
+  }).join("");
+}
+
+function renderForm() {
+  const co = $("ncheckout"), cam = $("ncam");
+  const keepCo = co.value || store.get("mgr.checkout"), keepCam = cam.value;
+  co.innerHTML = S.checkouts.map(c => `<option value="${esc(c.path)}" ${c.venv ? "" : "disabled"}>${esc(c.name)} · ${esc(c.branch)}${c.student ? "" : " (no student mode)"}</option>`).join("");
+  const best = S.checkouts.find(c => c.path === keepCo) || S.checkouts.find(c => c.student && c.venv) || S.checkouts[0];
+  if (best) co.value = best.path;
+  cam.innerHTML = `<option value="">nothing (idle)</option>` + S.webcams.map(c =>
+    `<option value="${c.index}" ${c.held_by ? "disabled" : ""}>${esc(c.name)} · webcam ${c.index}${c.held_by ? " (in use)" : ""}</option>`).join("");
+  if ([...cam.options].some(o => o.value === keepCam && !o.disabled)) cam.value = keepCam;
+  if (!formTouched) $("nport").value = S.next_port;
+  checkBody();
+}
+function checkBody() {
+  const c = S && S.checkouts.find(x => x.path === $("ncheckout").value);
+  const sOpt = $("nbody").querySelector("option[value=student]");
+  sOpt.disabled = !!(c && !c.student);
+  if (sOpt.disabled && $("nbody").value === "student") $("nbody").value = "pipeline";
+}
+
+async function refresh() {
+  try {
+    S = await api("/state.json");
+    $("updated").textContent = `${S.servers.length} server${S.servers.length === 1 ? "" : "s"} · ${S.webcams.length} webcam${S.webcams.length === 1 ? "" : "s"} · updated ${new Date().toLocaleTimeString()}`;
+    renderServers(); renderCams();
+    if (!$("newform").contains(document.activeElement)) renderForm();
+  } catch (e) { $("updated").textContent = "control panel unreachable: " + e.message; }
+}
+
+async function loadLog(port) {
+  try {
+    const j = await api(`/server/log?port=${port}&n=60`);
+    const pre = document.querySelector(`.server[data-port="${port}"] [data-role=log]`);
+    if (pre) { const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
+               pre.textContent = j.lines.join("\n") || "(empty)"; if (atEnd) pre.scrollTop = pre.scrollHeight; }
+  } catch (e) {
+    const pre = document.querySelector(`.server[data-port="${port}"] [data-role=log]`);
+    if (pre) pre.textContent = e.message;
+  }
+}
+
+async function act(port, fn, okText) {
+  busy.add(port); msgs[port] = {text: "working…"}; renderServers();
+  try { const r = await fn(); msgs[port] = {text: typeof okText === "function" ? okText(r) : okText}; }
+  catch (e) { msgs[port] = {text: e.message, err: true}; }
+  busy.delete(port); await refresh();
+  setTimeout(() => { if (msgs[port] && !msgs[port].err) { delete msgs[port]; } }, 6000);
+}
+
+$("servers").addEventListener("click", e => {
+  const btn = e.target.closest("button[data-act]"); if (!btn) return;
+  const card = btn.closest(".server"), port = Number(card.dataset.port);
+  const sv = S.servers.find(x => x.port === port);
+  const a = btn.dataset.act;
+  if (a === "stopsrv") {
+    const warn = sv && sv.viewport ? `\n\n:${port} is the Blender add-on's default live server.` : "";
+    if (!confirm(`Stop the server on :${port}?${warn}`)) return;
+    act(port, () => api(`/server/stop?port=${port}`), r => r.forced ? "stopped (had to force it)" : "stopped");
+  } else if (a === "startsess") {
+    const v = card.querySelector("[data-role=src]").value, fps = card.querySelector("[data-role=fps]").value;
+    if (!v) return;
+    store.set("mgr.src." + port, v); store.set("mgr.fps." + port, fps);
+    const p = new URLSearchParams({fps});
+    if (v.startsWith("camera:")) { p.set("source", "camera"); p.set("camera", v.slice(7)); }
+    else { p.set("source", "video"); p.set("path", v.slice(6)); p.set("loop", "1"); }
+    act(port, () => proxy(port, "/session/start?" + p), "session started");
+  } else if (a === "stopsess") {
+    act(port, () => proxy(port, "/session/stop"), "session stopped (webcam released)");
+  } else if (a === "log") {
+    if (openLogs.has(port)) openLogs.delete(port); else openLogs.add(port);
+    renderServers();
+  }
+});
+
+$("rescan").onclick = async () => {
+  $("rescan").disabled = true; $("cammsg").textContent = "looking for webcams…"; $("cammsg").className = "msg";
+  try {
+    const r = await api("/webcams/rescan");
+    const n = r.webcams.length;
+    const old = Object.entries(r.servers).filter(([, v]) => v === null).map(([p]) => ":" + p);
+    $("cammsg").textContent = (n ? `${n} webcam${n === 1 ? "" : "s"} found` : "no webcam found: is it plugged in?") +
+      (old.length ? ` · ${old.join(", ")} can't look again (older code): restart ${old.length === 1 ? "it" : "them"} to see new webcams` : "");
+    $("cammsg").className = "msg" + (n ? "" : " err");
+  } catch (e) { $("cammsg").textContent = e.message; $("cammsg").className = "msg err"; }
+  $("rescan").disabled = false; refresh();
+};
+
+$("ncheckout").onchange = () => { store.set("mgr.checkout", $("ncheckout").value); checkBody(); };
+$("nport").oninput = () => { formTouched = true; };
+$("newform").onsubmit = async e => {
+  e.preventDefault();
+  const p = new URLSearchParams({port: $("nport").value, body: $("nbody").value, fps: $("nfps").value,
+                                 checkout: $("ncheckout").value, camera: $("ncam").value});
+  $("nstart").disabled = true; $("newmsg").textContent = "starting…"; $("newmsg").className = "msg";
+  try {
+    const r = await api("/server/start?" + p);
+    $("newmsg").textContent = `started :${r.port} (pid ${r.pid}). It takes ~15 s to load${$("nbody").value === "student" ? " the student" : ""}.`;
+    formTouched = false; openLogs.add(r.port);
+  } catch (err) { $("newmsg").textContent = err.message; $("newmsg").className = "msg err"; }
+  $("nstart").disabled = false; refresh();
+};
+
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

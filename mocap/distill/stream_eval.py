@@ -161,11 +161,16 @@ def main(argv=None):
     ap.add_argument("--tag")
     ap.add_argument("--out")
     ap.add_argument("--skip-real", action="store_true")
+    ap.add_argument("--trt", action="store_true", help="run the student through its TensorRT engine (as live does)")
     ap.add_argument("--head", help="a temporal head checkpoint (mocap.distill.temporal): evaluate student + head")
     a = ap.parse_args(argv)
     t0 = time.time()
     ck = torch.load(a.ckpt, map_location="cpu")
-    m = load(a.ckpt)
+    if a.trt:
+        from .live_student import EngineStudent
+        m = EngineStudent(a.ckpt)
+    else:
+        m = load(a.ckpt)
     head = None
     if a.head:
         from .temporal import load_head
@@ -175,6 +180,7 @@ def main(argv=None):
     print(json.dumps(rec["bedlam_sequences"]), flush=True)
     if not a.skip_real:
         tag = "student" if head is None else "head_" + os.path.basename(os.path.dirname(os.path.abspath(a.head)))
+        tag += "_trt" if a.trt else ""
         rec["real_clips"] = real_clips(m, head=head, tag=tag)          # per-head file names in WORK
     rec["minutes"] = round((time.time() - t0) / 60, 1)
     if a.out:

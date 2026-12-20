@@ -76,6 +76,7 @@
   <h1>Mocap live</h1>
   <span class="pill" id="pill">…</span>
   <select id="src" aria-label="Source"></select>
+  <button id="rescan" title="Look for webcams again (one plugged in after the server started)">↻ Find webcams</button>
   <input type="text" id="path" placeholder="path/to/video.mp4 (from the project, or absolute)" aria-label="Video file path" hidden>
   <label>fps <input type="number" id="optfps" min="1" max="60" step="1" value="10"></label>
   <label>pose <select id="optpose"><option>full</option><option>heavy</option><option>lite</option></select></label>
@@ -210,7 +211,7 @@ document.addEventListener("keydown", e => {
 });
 
 // ---- sessions: start / stop from the page (the same as GET /session/start, /session/stop)
-let sess = {status: "idle"}, sessId = null, haveSources = false, busy = false, callErr = null;
+let sess = {status: "idle"}, sessId = null, haveSources = false, busy = false, callErr = null, note = null;
 const store = {get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
                set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -250,13 +251,14 @@ function showSession(st) {
   const s = st.session, status = st.status;
   const pill = $("pill"); pill.textContent = status; pill.className = "pill " + status;
   const active = ["starting", "running", "stopping"].includes(status);
-  for (const id of ["src", "path", "optfps", "optpose", "opthands", "optloop"]) $(id).disabled = active || busy;
+  for (const id of ["src", "path", "optfps", "optpose", "opthands", "optloop", "rescan"]) $(id).disabled = active || busy;
   $("start").disabled = active || busy;
   $("stop").disabled = !s || status === "stopping" || busy;
   $("stop").textContent = s && !active ? "Clear" : "Stop";
   $("stop").title = s && !active ? "Clear the finished session" : "Stop the session (releases the camera)";
   const m = $("sessmsg");
   if (callErr) { m.textContent = callErr; m.className = "err"; }
+  else if (note && !active && Date.now() < note.until) { m.textContent = note.text; m.className = note.err ? "err" : ""; }
   else if (s && s.error) { m.textContent = s.error; m.className = "err"; }
   else if (s) {
     const c = s.config;
@@ -306,6 +308,24 @@ $("start").onclick = () => {
   store.set("live.loop", $("optloop").checked ? "1" : "0");
   $("sessmsg").textContent = "starting…"; $("sessmsg").className = "";
   sessionCall("/session/start?" + p);
+};
+$("rescan").onclick = async () => {
+  busy = true; callErr = null; showSession(sess);
+  $("sessmsg").textContent = "looking for webcams…"; $("sessmsg").className = "";
+  try {
+    const r = await fetch("/cameras/rescan", {cache: "no-store"});
+    const st = await r.json();
+    if (!r.ok) callErr = st.error || `HTTP ${r.status}`;
+    else {
+      fillSources(st);
+      const cam = [...$("src").options].find(o => o.value.startsWith("camera:"));
+      if (cam) $("src").value = cam.value;
+      note = {until: Date.now() + 6000, err: !st.cameras.length,
+              text: st.cameras.length ? `found webcam ${st.cameras.join(", ")}` : "no webcam opens: is it plugged in?"};
+    }
+  } catch (e) { callErr = String(e); }
+  busy = false;
+  await pollSession();
 };
 $("stop").onclick = () => {
   if (["starting", "running"].includes(sess.status)) { $("pill").textContent = "stopping"; $("pill").className = "pill stopping"; }
