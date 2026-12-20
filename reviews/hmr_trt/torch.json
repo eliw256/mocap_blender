@@ -1,0 +1,90 @@
+{
+ "cmd": "torch",
+ "clip": "dance",
+ "frame_size": [
+  720,
+  1280
+ ],
+ "gpu": "NVIDIA GeForce RTX 2070 SUPER",
+ "vram_gb": 7.6,
+ "torch": "2.15.0+cu132",
+ "runs": {
+  "body_fp32": {
+   "total_ms": {
+    "p50": 613.6,
+    "p95": 621.1,
+    "n": 55
+   },
+   "backbone_ms": {
+    "p50": 505.68,
+    "p95": 511.13,
+    "n": 55
+   },
+   "rig_ms_per_frame": {
+    "p50": 24.61,
+    "p95": 25.41,
+    "n": 55
+   },
+   "rig_calls_per_frame": 6.0,
+   "backbone_calls_per_frame": 1.0
+  },
+  "body_fp16": {
+   "total_ms": {
+    "p50": 226.57,
+    "p95": 232.25,
+    "n": 55
+   },
+   "backbone_ms": {
+    "p50": 114.46,
+    "p95": 118.11,
+    "n": 55
+   },
+   "rig_ms_per_frame": {
+    "p50": 24.73,
+    "p95": 25.3,
+    "n": 55
+   },
+   "rig_calls_per_frame": 6.0,
+   "backbone_calls_per_frame": 1.0
+  },
+  "full_fp32": {
+   "total_ms": {
+    "p50": 2026.61,
+    "p95": 2041.19,
+    "n": 55
+   },
+   "backbone_ms": {
+    "p50": 513.76,
+    "p95": 517.25,
+    "n": 55
+   },
+   "rig_ms_per_frame": {
+    "p50": 108.4,
+    "p95": 110.07,
+    "n": 55
+   },
+   "rig_calls_per_frame": 25.9,
+   "backbone_calls_per_frame": 3.0
+  },
+  "full_fp16": {
+   "total_ms": {
+    "p50": 863.14,
+    "p95": 927.89,
+    "n": 55
+   },
+   "backbone_ms": {
+    "p50": 116.6,
+    "p95": 125.47,
+    "n": 55
+   },
+   "rig_ms_per_frame": {
+    "p50": 110.42,
+    "p95": 115.69,
+    "n": 55
+   },
+   "rig_calls_per_frame": 25.9,
+   "backbone_calls_per_frame": 3.0
+  }
+ },
+ "max_mem_gb": 3.59
+}
