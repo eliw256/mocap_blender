@@ -14,6 +14,7 @@ its options and its own run folder. Start, stop and start again from the page, o
   GET /session/stop       stops it (webcam released, ffmpeg killed, trackers closed)
   GET /session.json       status idle|starting|running|stopping|error|ended, the session
                           (config, run dir, live summary), the cameras that open, stock videos
+  GET /cameras/rescan     look for webcams again (one plugged in after the server started)
   GET /sessions.json?n=10 recent sessions: start, source, duration, frames, latency p50/p95, drops
 Errors come back as 4xx with {"error": "..."} (409: a session is already running / none is).
 
@@ -515,7 +516,7 @@ class ApiError(Exception):
 
 
 def probe_cameras():
-    """The camera indices that open and deliver a frame (probed once, at startup)."""
+    """The camera indices that open and deliver a frame (at startup, and on GET /cameras/rescan)."""
     import glob
     import re
     idx = sorted(int(m.group(1)) for d in glob.glob("/dev/video*") if (m := re.fullmatch(r"/dev/video(\d+)", d)))
@@ -826,6 +827,17 @@ class Manager:
             print(f"[live] session {s.id} stopped: {s.live.processed} frames", flush=True)
             return s.info()
 
+    def rescan(self):
+        """Look for webcams again (one plugged in, or back, after the server started). A camera
+        the running session holds can't be opened twice: it is kept in the list unprobed."""
+        with self.op:
+            s = self.current
+            busy = s.cfg["camera"] if (s is not None and s.status() in ACTIVE and s.cfg["source"] == "camera") else None
+            found = probe_cameras()
+            self.cameras = sorted(set(found) | ({busy} if busy is not None else set()))
+            print(f"[live] cameras that open: {self.cameras or 'none'}", flush=True)
+        return self.state()
+
     def state(self):
         s = self.current
         return {"status": s.status() if s is not None else "idle",
@@ -895,6 +907,8 @@ def make_handler(mgr):
                 return self._json(mgr.stop())
             if path == "/session.json":
                 return self._json(mgr.state())
+            if path == "/cameras/rescan":
+                return self._json(mgr.rescan())
             if path == "/sessions.json":
                 return self._json(mgr.sessions(int(q.get("n", ["10"])[0])))
             # ---- the current session's frames
