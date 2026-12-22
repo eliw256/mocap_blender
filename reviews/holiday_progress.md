@@ -134,3 +134,19 @@ updated after each chunk of work. It is also the working session's memory across
   guard probes 0 times live there.
   - Live latency 19.1 / 20.9 ms on 6 clips.
 - Report: `reviews/distill/s1b_closeup_fix.md`. PR body updated. Nothing merged.
+
+### Dec 22, night: card M1, erase vs costume (Eli: "Build M1 please", relayed from the mocap channel)
+- **Eli's answers to the masking plan:**
+  - erase held objects too;
+  - the plate must work with people in frame (an empty-room capture is only a fallback);
+  - mask before pose is OK;
+  - GPL/AGPL is OK.
+- **Branch `claude/mask-m1`** from main; plan at `reviews/mask/m1_plan.md`; board card e88.
+- **Built:**
+  - masks: MediaPipe Pose (baseline), YOLO11s-seg plus held objects, YOLO × RVM;
+  - the SAM 2.1-b reference;
+  - a causal plate with MI-GAN (onnx2torch on the GPU) for never-seen pixels;
+  - a chibi alpha render of every 3rd frame, plus a full-size capsule proxy;
+  - leak sweeps over mask × lag 0–3 × dilation 0–15 px × motion dilation;
+  - a GPU fast path and its timings.
+- **Inputs from the lean path** (PR #22 code) are cached in `out/mask/m1/lean/`; no footage or masks in git.
