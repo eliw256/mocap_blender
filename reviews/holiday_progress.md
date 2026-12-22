@@ -116,4 +116,21 @@ updated after each chunk of work. It is also the working session's memory across
   - A placement gate was tried first and dropped: it made the stretch worse.
 - **Weasel overlay on the footage:** private artifact. The textured `skip4D_Chibi_Live.blend` is rendered from a
   camera matched to the phone (focal estimated at 950 px) and scaled to Eli's leg length.
-- **Not rerun:** EgoBody with the guard.
+- **EgoBody with the guard:** rerun, see below.
+
+### Dec 22, evening: EgoBody rerun with the close-up fix ("Rerun EgoBody", relayed)
+- **v1 hurt EgoBody.** It widened the crop unconditionally, and the self-tracking crop then followed a "body" found
+  elsewhere in the wide view (egocentric, person at the image edge).
+  - val: overlay 28.40 → 31.25 px, PA 57.40 → 57.93.
+  - test: overlay 35.55 → 36.37 px; depth and PA flat.
+- **v2 on PR #22** (commit d29d2ed): the guard now probes. After a 3-frame collapse the student runs on both crops,
+  and the wider one is kept only if its body is ≥1.1× bigger. Live, the sidecar runs both and only the kept one
+  enters the head history (`Q`).
+  - val: overlay 28.72 px, depth 0.0830 m, PA 57.47.
+  - test: overlay 35.70 px, depth 0.0767 m, PA 60.37.
+  - Near neutral, slightly worse on overlay; the guard earns nothing on EgoBody.
+  - Eli's clip offline is still fixed: stretch 0.034 m median, 0.122 m max.
+- **Found:** a live replay of Eli's clip never collapses (live MediaPipe boxes cover the whole person), so the
+  guard probes 0 times live there.
+  - Live latency 19.1 / 20.9 ms on 6 clips.
+- Report: `reviews/distill/s1b_closeup_fix.md`. PR body updated. Nothing merged.
