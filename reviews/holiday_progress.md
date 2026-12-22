@@ -13,7 +13,7 @@ updated after each chunk of work. It is also the working session's memory across
 | step | branch | PR | status |
 |---|---|---|---|
 | S1 first speed step (self-tracking crop, placement.py, lean live path) | claude/speed-step (stacked on #15) | #19 | **done, all bars pass**; board card e84 |
-| S2 2D-first bake-off (EgoBody loader, student vs RTMPose + fitted skeleton) | claude/bakeoff-2d (stacked on S1) | – | loader verified; arm A val done, test running; arm B precompute running |
+| S2 2D-first bake-off (EgoBody loader, student vs RTMPose + fitted skeleton) | claude/bakeoff-2d (stacked on S1) | #21 | **done: arm B fails at every N**; board card e86 |
 | S3 AR1 first build (placement vs SAM cam_t, 30 clips) | claude/ar1-root-eval (stacked on S1) | #20 | **done**; board card e85 |
 
 ## Log
@@ -82,3 +82,23 @@ updated after each chunk of work. It is also the working session's memory across
   - **Trusting the student prior:** flips 7%, but PA 65, overlay 39 px, root depth 22 vs 8 cm.
   - A val grid is running: p0 / p5 × N ∈ {1, 3, 5, 10}, plus ground-truth bone lengths at N=3. The test precompute
     is at 34/43; the AIST++ precompute is queued after it.
+- **S2 done: PR #21, card e86. Arm B fails at every N tried** (1, 3, 5, 10; both ends of the fit's trade-off;
+  ground-truth bones as the best case; upper body only).
+
+  | held out | A | B (2D trusted, N=3) |
+  |---|---|---|
+  | EgoBody test: root depth / PA / flips / overlay | **7.7 cm** / **60.4** / **6.6%** / 35.6 px | 25.5 / 95.1 / 18.7% / **27.5** |
+  | AIST++: pops / PA | **4.44** / **59.7** | 9.29 / 68.2 |
+
+  - **Where B wins:** upper-body 2D (arms and hands overlay roughly halve).
+  - **Where it loses:** hips (definition mismatch) and legs (out of frame) bend.
+  - **Compute:** under 2 ms of GPU saved on the 2070; 2.6× fewer FLOPs at N=3.
+  - **Next idea:** RTMW refinement of wrists and hands only.
+
+## All three steps done (Dec 22)
+- PRs #19 (S1), #20 (S3) and #21 (S2), all stacked on #15. Nothing merged.
+- **Blocked on Eli:** AR1 printing and recording, the Quest.
+- **Possible next unattended steps,** if wanted:
+  - RTMW wrist/hand refinement on top of arm A;
+  - a learned COCO → SMPL-X hip offset;
+  - a student-aware solver path for face/blinks in the lean mode.
