@@ -102,3 +102,18 @@ updated after each chunk of work. It is also the working session's memory across
   - RTMW wrist/hand refinement on top of arm A;
   - a learned COCO → SMPL-X hip offset;
   - a student-aware solver path for face/blinks in the lean mode.
+
+### Dec 22, afternoon: Eli's phone clip (requests relayed from the mocap channel)
+- **Getting the clip here:** fetched from Eli's private artifact with the Artifact tool. Stored only in
+  `takes/eli_raw/` (git-ignored). Variable frame rate (747 frames), converted to a steady 30 fps.
+- **Side-by-side, old vs lean:** on a private artifact. Measured on the clip: old 79.7 / 97.7 ms at 27.6 fps; lean
+  18.7 / 20.6 ms at 30.1 fps.
+- **Out-of-frame test:** lean re-locks on the first frame back (0.37 s after the second gap).
+- **Close-up failure found:** at the lens with legs cut, lean placed Eli 4–10 m away.
+- **S1b fix: PR #22, card e87** (ScaleGuard: a live limb-scale check widens the next crop).
+  - Failing stretch: 0.171 → 0.040 m median, 10.8 → 0.73 m max.
+  - The 30 clips are unchanged; latency 18.9 / 20.8 ms.
+  - A placement gate was tried first and dropped: it made the stretch worse.
+- **Weasel overlay on the footage:** private artifact. The textured `skip4D_Chibi_Live.blend` is rendered from a
+  camera matched to the phone (focal estimated at 950 px) and scaled to Eli's leg length.
+- **Not rerun:** EgoBody with the guard.
