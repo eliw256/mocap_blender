@@ -14,7 +14,7 @@ updated after each chunk of work. It is also the working session's memory across
 |---|---|---|---|
 | S1 first speed step (self-tracking crop, placement.py, lean live path) | claude/speed-step (stacked on #15) | #19 | **done, all bars pass**; board card e84 |
 | S2 2D-first bake-off (EgoBody loader, student vs RTMPose + fitted skeleton) | claude/bakeoff-2d (stacked on S1) | – | loader verified; arm A val done, test running; arm B precompute running |
-| S3 AR1 first build (placement vs SAM cam_t, 30 clips) | – | – | placement.py ready (S1); S1 already measured travel + absolute depth vs SAM |
+| S3 AR1 first build (placement vs SAM cam_t, 30 clips) | claude/ar1-root-eval (stacked on S1) | #20 | **done**; board card e85 |
 
 ## Log
 
@@ -64,3 +64,10 @@ updated after each chunk of work. It is also the working session's memory across
   - Out-of-frame points (EgoBody's cut-off legs) can't be placed by RTMW, so they come from the student.
 - **S2 arm B fit:** Gauss–Newton, 3.8 ms/frame on the CPU, 5.7 mm error on synthetic 3 px noise. The val
   precompute (RTMW + student on the same boxes) is running.
+- **S3 / AR1 first build done: PR #20, card e85.**
+  - **Overlay:** 6.1 px vs SAM's 2D, 7.0 px vs MediaPipe's (~2.5% of person height); close-ups 13–94 px.
+  - **Focal ±10%** → ±0.8 m of depth (1:1), with the overlay unchanged: calibrate K for depth.
+  - **Per-person scale:** none is best (0.15 m vs SAM; EgoBody's true depth gives 8.3 cm).
+  - **Floor spread:** 8.6 cm.
+  - The next AR1 steps need Eli in person (print the board and tags, record).
+- **Running:** S2 arm A test (29/43), arm B val precompute (6/17).
