@@ -218,6 +218,9 @@ def arm_b(a):
         wdef = np.ones(75)
         wdef[[11, 12, 23, 24]] = a.def_w
         wdef[:11] = a.def_w
+    if a.upper_only:                        # RTMW 2D for face, arms, hands; hips and legs from the student prior
+        wdef = np.ones(75) if wdef is None else wdef
+        wdef[[23, 24, 25, 26, 27, 28, 29, 30, 31, 32]] = 0.0
     d = os.path.join(OUT, name, a.split)
     os.makedirs(d, exist_ok=True)
     fit_ms = []
@@ -360,9 +363,35 @@ def aist(a):
     json.dump({"summary": summ, "per_clip": rows}, open(os.path.join(OUT, f"aist_{name}.json"), "w"), indent=1)
 
 
+def pops(a):
+    """Judge pops on the 25 AIST clips (Blender): arm A (S1's self-tracked outputs) or arm B from pre_<rtmw>/aist."""
+    from .. import judge, stream
+    from . import aistpp as A
+    from . import infer as I
+    al = json.load(open(os.path.join(A.OUT, "align.json")))
+    sig = tuple(float(x) for x in a.sig.split(",")) if a.sig else None
+    name = "a" if a.arm == "a" else f"b_{a.rtmw}_N{a.N}{a.tag}"
+    work = os.path.join(REPO, "out", "distill", "stream_eval")
+    vals = {}
+    for clip in sorted(al):
+        if a.arm == "a":
+            rel = np.load(os.path.join(REPO, "out", "distill", "selftrack", "v05s", clip + ".npz"))["rel"]
+        else:
+            gt3, K, W, H, info = _aist_setup(clip)
+            pre = dict(np.load(os.path.join(OUT, "pre_" + a.rtmw, "aist", clip + ".npz")))
+            rel = run_b(pre, W, H, 29.97, K, a.N, sig=sig)["rel_raw"]
+        tp = os.path.join(work, f"{clip}_bakeoff_{name}.take.npz")
+        I.to_take(rel, os.path.join(REPO, "takes", clip + ".take.npz"), tp)
+        st = dict(np.load(tp, allow_pickle=True))
+        vals[clip] = judge.appeal_metrics(stream.blender_motion(st, work, f"{clip}_bakeoff_{name}"), float(st["fps"]), st)[0]["pops"]
+    summ = {"pops_mean": round(float(np.mean(list(vals.values()))), 3), "clips": len(vals)}
+    print(name, json.dumps(summ))
+    json.dump({"summary": summ, "per_clip": vals}, open(os.path.join(OUT, f"pops_{name}.json"), "w"), indent=1)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["a", "score", "preb", "b", "preb_aist", "aist"])
+    ap.add_argument("cmd", choices=["a", "score", "preb", "b", "preb_aist", "aist", "pops"])
     ap.add_argument("--split", default="val")
     ap.add_argument("--arm", default="a")
     ap.add_argument("--rtmw", default="l", choices=["l", "x"])
@@ -373,8 +402,9 @@ def main(argv=None):
     ap.add_argument("--def-w", type=float, default=1.0, help="reprojection weight for hips/shoulders/face points")
     ap.add_argument("--tag", default="")
     ap.add_argument("--place", action="store_true", help="root by placement on the fitted pose")
+    ap.add_argument("--upper-only", action="store_true", help="RTMW 2D only for face, arms and hands")
     a = ap.parse_args(argv)
-    {"a": arm_a, "score": score, "preb": preb, "b": arm_b, "preb_aist": preb_aist, "aist": aist}[a.cmd](a)
+    {"a": arm_a, "score": score, "preb": preb, "b": arm_b, "preb_aist": preb_aist, "aist": aist, "pops": pops}[a.cmd](a)
 
 
 

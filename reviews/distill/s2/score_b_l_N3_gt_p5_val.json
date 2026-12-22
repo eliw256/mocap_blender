@@ -1,0 +1,15 @@
+{
+ "summary": {
+  "overlay_px_body": 39.2944,
+  "overlay_px_limb12": 44.9996,
+  "root_depth_err_m": 0.2056,
+  "root_depth_bias_m": 0.1904,
+  "mpjpe_body_mm": 101.6338,
+  "pa_mpjpe_limb12_mm": 60.326,
+  "mpjpe_hands_local_mm": 54.7708,
+  "depth_flip_frac": 0.0669,
+  "accel_err_mm": 22.5777,
+  "frames": 23332,
+  "recordings": 17
+ }
+}
