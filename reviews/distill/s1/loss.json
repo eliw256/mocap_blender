@@ -1,0 +1,233 @@
+{
+ "summary": {
+  "trials": 10,
+  "recovered": 10,
+  "median_s": 0.0,
+  "max_s": 0.0
+ },
+ "trials": [
+  {
+   "clip": "dance",
+   "blank_at": 259,
+   "frames_to_recover": 0,
+   "fps": 30.0,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 481,
+    "detections": {
+     "start": 1,
+     "periodic": 15,
+     "lost": 19
+    },
+    "detect_frac": 0.073,
+    "no_person_frames": 19,
+    "recover_frames": {
+     "n": 1,
+     "median": 19.0,
+     "max": 19.0
+    }
+   }
+  },
+  {
+   "clip": "aist_BR_basic",
+   "blank_at": 94,
+   "frames_to_recover": 0,
+   "fps": 29.97002997002997,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 360,
+    "detections": {
+     "start": 1,
+     "periodic": 11,
+     "lost": 4
+    },
+    "detect_frac": 0.044,
+    "no_person_frames": 4,
+    "recover_frames": {
+     "n": 1,
+     "median": 4.0,
+     "max": 4.0
+    }
+   }
+  },
+  {
+   "clip": "aist2_LH_sBM_c01",
+   "blank_at": 38,
+   "frames_to_recover": 0,
+   "fps": 29.97002997002997,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 360,
+    "detections": {
+     "start": 1,
+     "periodic": 11,
+     "lost": 8
+    },
+    "detect_frac": 0.056,
+    "no_person_frames": 8,
+    "recover_frames": {
+     "n": 1,
+     "median": 8.0,
+     "max": 8.0
+    }
+   }
+  },
+  {
+   "clip": "aist2_HO_sFM_c01",
+   "blank_at": 32,
+   "frames_to_recover": 0,
+   "fps": 29.97002997002997,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 360,
+    "detections": {
+     "start": 1,
+     "collapse": 5,
+     "periodic": 11,
+     "lost": 2
+    },
+    "detect_frac": 0.053,
+    "no_person_frames": 3,
+    "recover_frames": {
+     "n": 1,
+     "median": 32.0,
+     "max": 32.0
+    }
+   }
+  },
+  {
+   "clip": "aist2_JS_sBM_c01",
+   "blank_at": 192,
+   "frames_to_recover": 0,
+   "fps": 29.97002997002997,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 320,
+    "detections": {
+     "start": 1,
+     "periodic": 10,
+     "lost": 12
+    },
+    "detect_frac": 0.072,
+    "no_person_frames": 12,
+    "recover_frames": {
+     "n": 1,
+     "median": 12.0,
+     "max": 12.0
+    }
+   }
+  },
+  {
+   "clip": "aist_KR_basic",
+   "blank_at": 248,
+   "frames_to_recover": 0,
+   "fps": 29.97002997002997,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 360,
+    "detections": {
+     "start": 1,
+     "periodic": 11,
+     "lost": 8
+    },
+    "detect_frac": 0.056,
+    "no_person_frames": 8,
+    "recover_frames": {
+     "n": 1,
+     "median": 8.0,
+     "max": 8.0
+    }
+   }
+  },
+  {
+   "clip": "aist_BR_basic",
+   "blank_at": 175,
+   "frames_to_recover": 0,
+   "fps": 29.97002997002997,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 360,
+    "detections": {
+     "start": 1,
+     "periodic": 11,
+     "lost": 25
+    },
+    "detect_frac": 0.103,
+    "no_person_frames": 25,
+    "recover_frames": {
+     "n": 1,
+     "median": 25.0,
+     "max": 25.0
+    }
+   }
+  },
+  {
+   "clip": "winner",
+   "blank_at": 99,
+   "frames_to_recover": 0,
+   "fps": 29.97002997002997,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 215,
+    "detections": {
+     "start": 1,
+     "outside": 11,
+     "border": 14,
+     "periodic": 4,
+     "lost": 12
+    },
+    "detect_frac": 0.195,
+    "no_person_frames": 12,
+    "recover_frames": {
+     "n": 1,
+     "median": 12.0,
+     "max": 12.0
+    }
+   }
+  },
+  {
+   "clip": "aist_JS_adv",
+   "blank_at": 290,
+   "frames_to_recover": 0,
+   "fps": 29.97002997002997,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 600,
+    "detections": {
+     "start": 1,
+     "periodic": 19,
+     "lost": 20
+    },
+    "detect_frac": 0.067,
+    "no_person_frames": 20,
+    "recover_frames": {
+     "n": 1,
+     "median": 20.0,
+     "max": 20.0
+    }
+   }
+  },
+  {
+   "clip": "aist_HO_basic",
+   "blank_at": 142,
+   "frames_to_recover": 0,
+   "fps": 29.97002997002997,
+   "seconds": 0.0,
+   "stats": {
+    "frames": 240,
+    "detections": {
+     "start": 1,
+     "periodic": 7,
+     "lost": 22
+    },
+    "detect_frac": 0.125,
+    "no_person_frames": 22,
+    "recover_frames": {
+     "n": 1,
+     "median": 22.0,
+     "max": 22.0
+    }
+   }
+  }
+ ]
+}
