@@ -56,6 +56,7 @@ def track_clip(clip, eng, head, blank=(), every=30, vel_gain=0.5, smooth=(3.0, 0
     guard = ScaleGuard(W, H, fps) if os.environ.get("SCALE_GUARD", "1") == "1" else None
 
     s3, s2, tok, boxes, uvs, used_det = [], [], [], [], [], []
+    pbox = None
     for fi, frame in read_frames(info, 1280, 0, len(px_all)):
         if blanked[fi]:
             frame = np.zeros_like(frame)
@@ -67,16 +68,20 @@ def track_clip(clip, eng, head, blank=(), every=30, vel_gain=0.5, smooth=(3.0, 0
             bx = ct.detected(box_for(px, W, H, None) if ok else None)
             if bx is None:                                # nobody: keep the last box (as live: hold)
                 bx = boxes[-1] if boxes else (np.array([W / 2, H / 2]), float(min(W, H)))
+        if pbox is not None and blanked[fi]:
+            pbox = None
+        crops = [bx] + ([pbox] if pbox is not None else [])
+        a3, a2, t_, _ = eng.run_crops([crop_square(np.ascontiguousarray(frame), cc, ss) for cc, ss in crops])
+        j = 1 if pbox is not None and guard.accept(a3[0], a3[1]) else 0   # keep the probe only if it is better
+        bx = crops[j]
+        a3, a2, t_ = a3[j:j + 1], a2[j:j + 1], t_[j:j + 1]
         c, side = bx
-        crop = crop_square(np.ascontiguousarray(frame), c, side)
-        a3, a2, t_, _ = eng.run_crops([crop])
         uv = np.asarray(c)[None] + a2[0] * side / 2
         if not blanked[fi] or not det:
             ct.update(uv, bx)
+        pbox = None
         if guard is not None and not blanked[fi]:
-            nb = guard.next_box(a3[0], bx)              # the student's own scale says the crop was wrong
-            if nb is not None:
-                ct.cur = nb
+            pbox = guard.next_box(a3[0], bx)           # the student's own scale says the crop was wrong: probe
         s3.append(a3[0]), s2.append(a2[0]), tok.append(t_[0]), uvs.append(uv)
         boxes.append((np.asarray(c, np.float64), float(side)))
         used_det.append(det)
@@ -88,7 +93,7 @@ def track_clip(clip, eng, head, blank=(), every=30, vel_gain=0.5, smooth=(3.0, 0
     pl = Placement(W, H, fps)
     pls = [pl.step(rel[i], uvs[i]) for i in range(n)]
     return {"rel": rel.astype(np.float32), "s3": s3.astype(np.float32), "uv": uvs.astype(np.float32), "box": box,
-            "detect": np.array(used_det), "stats": json.dumps({**ct.stats(), "guard_flagged": guard.flagged if guard else 0}),
+            "detect": np.array(used_det), "stats": json.dumps({**ct.stats(), "guard_probes": guard.flagged if guard else 0, "guard_kept": guard.accepted if guard else 0}),
             "W": W, "H": H, "fps": fps,
             "cam_t": np.stack([p["cam_t"] for p in pls]), "root": np.stack([p["root"] for p in pls]),
             "contacts": np.stack([p["contacts"] for p in pls]), "pitch_deg": np.array([p["pitch_deg"] for p in pls])}

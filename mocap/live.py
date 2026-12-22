@@ -516,7 +516,7 @@ class Live:
             return CropTracker(W, H, fps), Placement(W, H, fps), collections.deque(maxlen=max(8, int(fps))), \
                 ScaleGuard(W, H, fps)
         ct, pl, body_hist, guard = fresh()
-        det, hq_prev, uv_prev = None, None, None
+        det, hq_prev, uv_prev, probe = None, None, None, None
         last_seq, dropped, last_ms, last_epoch, processed, rate, prev_done = 0, 0, 0, 0, 0, None, None
         self._t_start = time.time()
         n51 = len(ARKIT)
@@ -534,7 +534,7 @@ class Live:
             seq, t_cap, frame, vpos, epoch = item
             if epoch != last_epoch:                          # seek or loop: a new track
                 ct, pl, body_hist, guard = fresh()
-                det, hq_prev, uv_prev = None, None, None
+                det, hq_prev, uv_prev, probe = None, None, None, None
                 with self.lock:
                     self.take_frames.clear()
                 last_epoch = epoch
@@ -564,6 +564,8 @@ class Live:
                     ct.frames += 1
                 bx = ct.cur
             person = bx is not None
+            if not person:
+                probe = None
             rec_solved, joints = None, None
             if person:
                 c, side = bx
@@ -571,13 +573,18 @@ class Live:
                 if self.face_mode == "mediapipe" and uv_prev is not None:
                     hint = np.c_[uv_prev[:33], np.zeros(33), np.ones((33, 2))].astype(np.float32)
                     face_f = pool.submit(tracker._face, frame, hint, t_ms)
-                rel, uv = st.push_box(frame, c, side)
+                rel, uv = st.push_box(frame, c, side, probe=probe, gain=guard.gain)
+                if probe is not None:
+                    print(f"[live] scale guard probe x{probe[1] / side:.1f}: {'kept' if st.kept else 'rejected'}",
+                          flush=True)
+                if st.kept:                             # the probe's wider crop gave the bigger body: it is the box
+                    guard.accepted += 1
+                    bx = probe
+                probe = None
                 ms.update({("student_" + k if not k.startswith("student") else k): v for k, v in st.ms.items()})
                 ct.update(uv, bx)
-                if rel is not None:                     # the student's own scale says the crop was wrong: widen it
-                    nb = guard.next_box(rel, bx)
-                    if nb is not None:
-                        ct.cur = nb
+                if rel is not None:                     # the student's own scale says the crop was wrong: probe
+                    probe = guard.next_box(rel, bx)     # a wider crop next frame, beside the tracker's
                 uv_prev = uv
                 face = (None, None, None)
                 if face_f is not None:

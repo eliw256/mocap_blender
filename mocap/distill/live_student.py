@@ -91,6 +91,7 @@ class StudentClient:
         self.last_box = None
         self.prev_q = None
         self.ms = {}
+        self.kept = False
 
     def _read(self, n):
         b = bytearray()
@@ -114,15 +115,27 @@ class StudentClient:
         rel, _uv = self.push_box(rgb, *self.last_box)
         return rel, self.last_box
 
-    def push_box(self, rgb, c, side):
+    def push_box(self, rgb, c, side, probe=None, gain=1.1):
         """Crop at (c, side) -> (rel (75, 3) or None while the lookahead fills, uv (75, 2): the student's own 2D for
-        this frame in image px). The lean path's tracker gives the box (mocap.distill.crop_track)."""
+        this frame in image px). The lean path's tracker gives the box (mocap.distill.crop_track).
+        probe (center, side): ScaleGuard's probe crop. The sidecar runs the student on both, keeps the probe only if
+        crop_track.probe_wins, and only the kept one enters the head's history; self.kept says which won."""
         t0 = time.perf_counter()
         H, W = rgb.shape[:2]
-        crop = crop_square(np.ascontiguousarray(rgb), c, side)
+        rgb = np.ascontiguousarray(rgb)
+        crop = crop_square(rgb, c, side)
         box = np.array([c[0] / W, c[1] / H, side / max(W, H)], np.float32)
+        msg = b"F" + box.tobytes() + crop.tobytes()
+        if probe is not None:
+            pc, ps = probe
+            pbox = np.array([pc[0] / W, pc[1] / H, ps / max(W, H)], np.float32)
+            msg = b"Q" + box.tobytes() + crop.tobytes() + pbox.tobytes() + crop_square(rgb, pc, ps).tobytes() + \
+                struct.pack("<f", gain)
         t1 = time.perf_counter()
-        self.p.stdin.write(b"F" + box.tobytes() + crop.tobytes())
+        self.p.stdin.write(msg)
+        self.kept = probe is not None and self._read(1) == b"\x01"
+        if self.kept:
+            c, side = probe
         flag = self._read(1)
         rest = self._read(N_KP * 5 * 4 + 8)
         t2 = time.perf_counter()
@@ -188,10 +201,19 @@ class Stream:
             y = m.out(h).view(1, m.n, 5)
         return y[0, :, :3].float(), y[0, :, 3:].float(), h[0].float(), ff["x_norm_clstoken"][0].float()
 
-    def push(self, crop, box):
+    def push_pair(self, crop, box, crop2, box2, gain):
+        """ScaleGuard's probe: the student on both crops; the probe's outputs go on only if it wins -> (won, push())."""
+        from .crop_track import probe_wins
+        t0 = time.perf_counter()
+        a, b = self.student(crop), self.student(crop2)
+        won = probe_wins(a[0].cpu().numpy(), b[0].cpu().numpy(), gain)
+        rel, gms, hms = self.push(crop2 if won else crop, box2 if won else box, pre=b if won else a)
+        return won, rel, (time.perf_counter() - t0) * 1e3 - hms, hms
+
+    def push(self, crop, box, pre=None):
         torch = self.torch
         t0 = time.perf_counter()
-        s3, s2, tok, cls = self.student(crop)
+        s3, s2, tok, cls = self.student(crop) if pre is None else pre
         bx = torch.as_tensor(box, device="cuda")
         dbox = bx - self.buf[-1]["box"] if self.buf else torch.zeros_like(bx)
         self.buf.append({"s3": s3, "s2": s2, "tok": tok, "cls": cls, "box": bx, "bx": torch.cat([bx, dbox])})
@@ -433,7 +455,14 @@ def serve(ckpt, head_ckpt=None):
             continue
         box = np.frombuffer(read(12), np.float32)
         crop = np.frombuffer(read(RES * RES * 3), np.uint8).reshape(RES, RES, 3)
-        rel, gms, hms = st.push(crop, box)
+        if cmd == b"Q":                                # ScaleGuard probe: two crops, keep one
+            box2 = np.frombuffer(read(12), np.float32)
+            crop2 = np.frombuffer(read(RES * RES * 3), np.uint8).reshape(RES, RES, 3)
+            gain = struct.unpack("<f", read(4))[0]
+            won, rel, gms, hms = st.push_pair(crop, box, crop2, box2, gain)
+            out.write(b"\x01" if won else b"\x00")
+        else:
+            rel, gms, hms = st.push(crop, box)
         flag = b"\x00" if rel is None else b"\x01"
         rel = np.zeros((N_KP, 3), np.float32) if rel is None else rel.astype(np.float32)
         out.write(flag + rel.tobytes() + st.last_s2.astype(np.float32).tobytes() + struct.pack("<ff", gms, hms))
