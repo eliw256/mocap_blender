@@ -70,4 +70,15 @@ updated after each chunk of work. It is also the working session's memory across
   - **Per-person scale:** none is best (0.15 m vs SAM; EgoBody's true depth gives 8.3 cm).
   - **Floor spread:** 8.6 cm.
   - The next AR1 steps need Eli in person (print the board and tags, record).
-- **Running:** S2 arm A test (29/43), arm B val precompute (6/17).
+- **S2 arm A, held-out numbers:**
+
+  | set | overlay | root depth | PA-MPJPE | depth flips | accel err |
+  |---|---|---|---|---|---|
+  | EgoBody test (43 recordings, 62k frames) | 35.6 px (body), 42.4 (limbs) | 7.7 cm | 60.4 mm | 6.6% | 20.8 |
+  | AIST++ (true K) | 8.5 px (limbs) | 23 cm (+17 cm bias at 4–5 m) | 59.7 mm | 10% | 23.9 |
+
+- **S2 arm B, first val results: no config beats A at N=3.**
+  - **Trusting RTMW's 2D:** overlay 19 vs 28 px, but PA 92 vs 57, flips 20% vs 7%, accel 61 vs 19.
+  - **Trusting the student prior:** flips 7%, but PA 65, overlay 39 px, root depth 22 vs 8 cm.
+  - A val grid is running: p0 / p5 × N ∈ {1, 3, 5, 10}, plus ground-truth bone lengths at N=3. The test precompute
+    is at 34/43; the AIST++ precompute is queued after it.
