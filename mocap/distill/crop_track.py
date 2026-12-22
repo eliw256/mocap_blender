@@ -125,3 +125,76 @@ class CropTracker:
                 "no_person_frames": self.no_person,
                 "recover_frames": {"n": len(r), "median": float(np.median(r)) if len(r) else None,
                                    "max": float(r.max()) if len(r) else None}}
+
+
+# ---------------------------------------------------------------------- scale guard (close-up rescue)
+LIMB_SEGS = [(11, 13), (13, 15), (12, 14), (14, 16), (23, 25), (25, 27), (24, 26), (26, 28)]
+
+
+def limb_scale(rel):
+    """Mean length of the 8 limb segments of one frame's 3D (metres)."""
+    rel = np.asarray(rel)
+    return float(np.mean([np.linalg.norm(rel[a] - rel[b]) for a, b in LIMB_SEGS]))
+
+
+class ScaleGuard:
+    """Catches a wrong crop from the student's own 3D. On a crop that cuts a close-up person to a fragment, the
+    student draws a whole, much smaller body inside it (on Eli's phone clip: limbs 0.13-0.23 m against 0.30-0.36 m
+    on good crops of the same person) and everything placed from it is metres off. The person's limb scale is
+    estimated live (running median over accepted frames). A collapse below `low` x that median lasting `persist`
+    frames makes the guard propose a PROBE crop for the next frame, larger around the same centre: x2, then x3, then
+    the whole frame, one step per failing frame. The caller runs the student on both the tracker's crop and the
+    probe and keeps the probe only if `accept` says its body is clearly bigger (`gain` x); otherwise the tracker's
+    crop stands and nothing moves. When every size has failed, the guard rests for `cooldown_s`.
+
+    Why the probe: an earlier version moved the tracker onto the wider crop unconditionally. On EgoBody's
+    egocentric close-ups (person at the image edge, partly out of frame) the student then found a "body" elsewhere
+    in the wide view and the self-tracking crop followed it away (overlay 52 -> 179 px median on the frames after a
+    widening; val overlay 28.4 -> 31.2 px). One extra student pass, only on probe frames."""
+
+    STEPS = (2.0, 3.0, None)                              # None: the whole frame
+
+    def __init__(self, W, H, fps, low=0.75, history_s=3.0, warm=10, persist=3, gain=1.1, cooldown_s=1.0):
+        self.W, self.H, self.low, self.warm, self.persist, self.gain = W, H, low, warm, persist, gain
+        self.sizes = collections.deque(maxlen=max(warm, int(round(history_s * fps))))
+        self.cooldown = int(round(cooldown_s * fps))
+        self.level = self.run = self.cool = 0
+        self.flagged = self.accepted = 0                  # probes proposed / probes kept
+
+    def ref(self):
+        return float(np.median(self.sizes)) if len(self.sizes) >= self.warm else None
+
+    def next_box(self, s3, box):
+        """s3 (75, 3) the student's 3D on `box` (center, side), the crop that was used -> a probe box (center, side)
+        to try next frame beside the tracker's, or None."""
+        sc = limb_scale(s3)
+        ref = self.ref()
+        self.cool = max(self.cool - 1, 0)
+        if ref is None or sc >= self.low * ref:
+            self.sizes.append(sc)
+            self.level = self.run = 0
+            return None
+        self.run += 1
+        if self.run < self.persist or self.cool:          # not (yet) a collapse, or resting
+            return None
+        if self.level >= len(self.STEPS):                 # every size tried; rest
+            self.level, self.cool = 0, self.cooldown
+            return None
+        k = self.STEPS[self.level]
+        self.level += 1
+        self.flagged += 1
+        c, side = np.asarray(box[0], np.float64), float(box[1])
+        if k is None:
+            return np.array([self.W / 2, self.H / 2]), float(max(self.W, self.H))
+        return c, side * k
+
+    def accept(self, s3_track, s3_probe):
+        """The probe's body is clearly bigger than the tracker crop's -> use the probe (crop, 3D, 2D)."""
+        ok = probe_wins(s3_track, s3_probe, self.gain)
+        self.accepted += int(ok)
+        return ok
+
+
+def probe_wins(s3_track, s3_probe, gain):
+    """ScaleGuard's rule, shared with the live sidecar (which runs both crops and keeps one)."""
+    return limb_scale(s3_probe) >= gain * limb_scale(s3_track)
