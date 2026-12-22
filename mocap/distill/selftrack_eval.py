@@ -24,7 +24,7 @@ from .. import solve as SV
 from ..placement import Placement
 from ..video import probe, read_frames
 from . import infer as I
-from .crop_track import CropTracker
+from .crop_track import CropTracker, ScaleGuard
 from .live_student import box_for, crop_square
 
 REPO = "/home/eli/Documents/mocap_blender"
@@ -53,6 +53,8 @@ def track_clip(clip, eng, head, blank=(), every=30, vel_gain=0.5, smooth=(3.0, 0
     for a, b in blank:
         blanked[a:b] = True
     ct = CropTracker(W, H, fps, every=every, vel_gain=vel_gain, smooth=smooth)
+    guard = ScaleGuard(W, H, fps) if os.environ.get("SCALE_GUARD", "1") == "1" else None
+
     s3, s2, tok, boxes, uvs, used_det = [], [], [], [], [], []
     for fi, frame in read_frames(info, 1280, 0, len(px_all)):
         if blanked[fi]:
@@ -71,6 +73,10 @@ def track_clip(clip, eng, head, blank=(), every=30, vel_gain=0.5, smooth=(3.0, 0
         uv = np.asarray(c)[None] + a2[0] * side / 2
         if not blanked[fi] or not det:
             ct.update(uv, bx)
+        if guard is not None and not blanked[fi]:
+            nb = guard.next_box(a3[0], bx)              # the student's own scale says the crop was wrong
+            if nb is not None:
+                ct.cur = nb
         s3.append(a3[0]), s2.append(a2[0]), tok.append(t_[0]), uvs.append(uv)
         boxes.append((np.asarray(c, np.float64), float(side)))
         used_det.append(det)
@@ -82,7 +88,8 @@ def track_clip(clip, eng, head, blank=(), every=30, vel_gain=0.5, smooth=(3.0, 0
     pl = Placement(W, H, fps)
     pls = [pl.step(rel[i], uvs[i]) for i in range(n)]
     return {"rel": rel.astype(np.float32), "s3": s3.astype(np.float32), "uv": uvs.astype(np.float32), "box": box,
-            "detect": np.array(used_det), "stats": json.dumps(ct.stats()), "W": W, "H": H, "fps": fps,
+            "detect": np.array(used_det), "stats": json.dumps({**ct.stats(), "guard_flagged": guard.flagged if guard else 0}),
+            "W": W, "H": H, "fps": fps,
             "cam_t": np.stack([p["cam_t"] for p in pls]), "root": np.stack([p["root"] for p in pls]),
             "contacts": np.stack([p["contacts"] for p in pls]), "pitch_deg": np.array([p["pitch_deg"] for p in pls])}
 

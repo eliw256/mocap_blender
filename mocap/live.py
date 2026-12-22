@@ -495,7 +495,7 @@ class Live:
         The frame dict has the take's keys, so /window.npz and Blender are unchanged."""
         import concurrent.futures as cf
         from . import solve as S
-        from .distill.crop_track import CropTracker
+        from .distill.crop_track import CropTracker, ScaleGuard
         from .distill.live_student import box_for, student_pose
         from .placement import Placement
         from .track import ARKIT
@@ -513,8 +513,9 @@ class Live:
 
         def fresh():
             st.reset()
-            return CropTracker(W, H, fps), Placement(W, H, fps), collections.deque(maxlen=max(8, int(fps)))
-        ct, pl, body_hist = fresh()
+            return CropTracker(W, H, fps), Placement(W, H, fps), collections.deque(maxlen=max(8, int(fps))), \
+                ScaleGuard(W, H, fps)
+        ct, pl, body_hist, guard = fresh()
         det, hq_prev, uv_prev = None, None, None
         last_seq, dropped, last_ms, last_epoch, processed, rate, prev_done = 0, 0, 0, 0, 0, None, None
         self._t_start = time.time()
@@ -532,7 +533,7 @@ class Live:
                 continue
             seq, t_cap, frame, vpos, epoch = item
             if epoch != last_epoch:                          # seek or loop: a new track
-                ct, pl, body_hist = fresh()
+                ct, pl, body_hist, guard = fresh()
                 det, hq_prev, uv_prev = None, None, None
                 with self.lock:
                     self.take_frames.clear()
@@ -573,6 +574,10 @@ class Live:
                 rel, uv = st.push_box(frame, c, side)
                 ms.update({("student_" + k if not k.startswith("student") else k): v for k, v in st.ms.items()})
                 ct.update(uv, bx)
+                if rel is not None:                     # the student's own scale says the crop was wrong: widen it
+                    nb = guard.next_box(rel, bx)
+                    if nb is not None:
+                        ct.cur = nb
                 uv_prev = uv
                 face = (None, None, None)
                 if face_f is not None:
