@@ -211,7 +211,13 @@ def arm_b(a):
     from .temporal import load_head
     head = load_head(HEAD) if a.head else None
     fits = E.Fits() if a.bones == "gt" else None
-    name = f"b_{a.rtmw}_N{a.N}_{a.bones}{'_head' if a.head else ''}"
+    name = f"b_{a.rtmw}_N{a.N}_{a.bones}{'_head' if a.head else ''}{a.tag}"
+    sig = tuple(float(x) for x in a.sig.split(",")) if a.sig else None
+    wdef = None
+    if a.def_w < 1.0:                       # down-weight points whose 2D definition differs from ours
+        wdef = np.ones(75)
+        wdef[[11, 12, 23, 24]] = a.def_w
+        wdef[:11] = a.def_w
     d = os.path.join(OUT, name, a.split)
     os.makedirs(d, exist_ok=True)
     fit_ms = []
@@ -226,29 +232,149 @@ def arm_b(a):
         if a.bones == "gt":
             g = gt_cache(rec, fits)
             L_gt = bone_lengths(g["P"].astype(np.float64))
-        out = run_b(pre, R.size[0], R.size[1], 30.0, K, a.N, L_gt=L_gt, head=head)
+        out = run_b(pre, R.size[0], R.size[1], 30.0, K, a.N, L_gt=L_gt, head=head, sig=sig, wdef=wdef)
         rel = out["rel_head"] if a.head else out["rel_raw"]
         cam = out["cam_raw"]
-        if a.head:                                       # the head changes the pose: re-place it
-            pl = Placement(R.size[0], R.size[1], 30.0, K=K)
-            cam = np.stack([pl.step(rel[i], pre["uv"][i])["cam_t"] for i in range(len(rel))])
+        if a.head or a.place:                            # root by placement on the final pose (S1's root solve)
+            W_, H_ = R.size
+            pl = Placement(W_, H_, 30.0, K=K)
+            f_, c_ = float(K[0][0]), (float(K[0][2]), float(K[1][2]))
+            Xr = out["rel_raw"].astype(np.float64) + out["cam_raw"][:, None]
+            z_ = np.maximum(Xr[..., 2], 0.1)
+            proj = np.stack([f_ * Xr[..., 0] / z_ + c_[0], f_ * Xr[..., 1] / z_ + c_[1]], -1)
+            uv_ = pre["uv"].astype(np.float64)
+            ins = (uv_[..., 0] >= 0) & (uv_[..., 0] <= W_) & (uv_[..., 1] >= 0) & (uv_[..., 1] <= H_) & (pre["sc"] > 0.3)
+            uvp = np.where(ins[..., None], uv_, proj)
+            cam = np.stack([pl.step(rel[i], uvp[i])["cam_t"] for i in range(len(rel))])
         np.savez(os.path.join(d, rec + ".npz"), k=pre["key"], rel=rel, cam_t=cam)
         fit_ms.append(out["fit_ms"])
         print(rec, len(rel), "fit ms", round(out["fit_ms"], 2), flush=True)
     json.dump({"fit_ms_median": float(np.median(fit_ms))}, open(os.path.join(OUT, name, f"timing_{a.split}.json"), "w"))
 
 
+# ---------------------------------------------------------------------- AIST++ (true depth, 25 D5b clips)
+def _aist_setup(clip):
+    from . import aistpp as A
+    from . import infer as I
+    from ..video import probe
+    al = __import__("json").load(open(os.path.join(A.OUT, "align.json")))[clip]
+    gt3, cam = A.gt_camera(clip, al)                      # (n, 17, 3) metres, camera frame (COCO-17)
+    info = probe(os.path.join(I.STOCK, clip + ".mp4"))
+    W, H = info.scaled_size(1280)
+    K = cam["K"].copy()
+    K[:2] *= W / cam["size"][0]
+    return gt3, K, W, H, info
+
+
+def preb_aist(a):
+    from .live_student import EngineStudent, box_for
+    from .rtmw_trt import RTMW
+    from . import aistpp as A
+    from ..video import read_frames
+    eng, rtmw = EngineStudent(CKPT), RTMW(a.rtmw)
+    d = os.path.join(OUT, "pre_" + a.rtmw, "aist")
+    os.makedirs(d, exist_ok=True)
+    al = json.load(open(os.path.join(A.OUT, "align.json")))
+    for clip in sorted(al):
+        p = os.path.join(d, clip + ".npz")
+        if os.path.exists(p):
+            continue
+        gt3, K, W, H, info = _aist_setup(clip)
+        trk = np.load(os.path.join(REPO, "takes", clip + ".track.npz"))
+        px = trk["pose_px"].astype(np.float64)
+        sz = [float(v) for v in trk["size"]]
+        px[..., 0] *= W / sz[0]
+        px[..., 1] *= H / sz[1]
+        frames = ((fi, np.ascontiguousarray(fr)) for fi, fr in read_frames(info, 1280, 0, len(px)))
+        r = pre_b(frames, W, H, float(trk["fps"]), lambda k: box_for(px[k], W, H, None), eng, rtmw)
+        np.savez(p, **r)
+        print(clip, len(r["key"]), json.loads(r["stats"])["detect_frac"], flush=True)
+
+
+COCO2MP = {0: 0, 1: 2, 2: 5, 3: 7, 4: 8, 5: 11, 6: 12, 7: 13, 8: 14, 9: 15, 10: 16, 11: 23, 12: 24, 13: 25, 14: 26, 15: 27, 16: 28}
+
+
+def score_aist_arrays(rel, cam_t, gt3, K):
+    """rel (n,75,3) hip-relative camera axes, cam_t (n,3) hips in camera space vs. AIST++ COCO-17 GT (n,17,3)."""
+    n = min(len(rel), len(gt3))
+    rel, cam_t, gt3 = rel[:n].astype(np.float64), cam_t[:n].astype(np.float64), gt3[:n]
+    ok = np.isfinite(gt3).all((1, 2))
+    idx = [COCO2MP[i] for i in range(17)]
+    P = (rel + cam_t[:, None])[:, idx][ok]
+    G = gt3[ok]
+    hipP, hipG = (P[:, 11] + P[:, 12]) / 2, (G[:, 11] + G[:, 12]) / 2
+    L = list(range(5, 17))
+    f, c = K[0, 0], (K[0, 2], K[1, 2])
+    pj = lambda X: np.stack([f * X[..., 0] / X[..., 2] + c[0], f * X[..., 1] / X[..., 2] + c[1]], -1)
+    Pc, Gc = P - hipP[:, None], G - hipG[:, None]
+    segs = [(5, 7), (7, 9), (6, 8), (8, 10), (11, 13), (13, 15), (12, 14), (14, 16)]
+    fl, nn = 0, 0
+    for a_, b_ in segs:
+        dg, dp = Gc[:, b_, 2] - Gc[:, a_, 2], Pc[:, b_, 2] - Pc[:, a_, 2]
+        m = np.abs(dg) > 0.05
+        fl += int((np.sign(dg[m]) != np.sign(dp[m])).sum())
+        nn += int(m.sum())
+    acc = np.linalg.norm(np.diff(Pc[:, L], 2, axis=0) - np.diff(Gc[:, L], 2, axis=0), axis=-1).mean() * 1000
+    return {"frames": int(ok.sum()), "overlay_px_limb12": float(np.linalg.norm(pj(P[:, L]) - pj(G[:, L]), axis=-1).mean()),
+            "root_depth_err_m": float(np.median(np.abs(hipP[:, 2] - hipG[:, 2]))),
+            "root_depth_bias_m": float(np.median(hipP[:, 2] - hipG[:, 2])),
+            "mpjpe_limb12_mm": float(np.linalg.norm(Pc[:, L] - Gc[:, L], axis=-1).mean() * 1000),
+            "pa_mpjpe_limb12_mm": float(np.linalg.norm(procrustes(Pc[:, L], Gc[:, L]) - Gc[:, L], axis=-1).mean() * 1000),
+            "depth_flip_frac": fl / max(nn, 1), "accel_err_mm": float(acc)}
+
+
+def aist(a):
+    """Both arms on the 25 AIST++ clips with the true K: A from S1's self-tracked outputs, B from pre_<rtmw>/aist."""
+    from . import aistpp as A
+    from .temporal import load_head
+    al = json.load(open(os.path.join(A.OUT, "align.json")))
+    head = load_head(HEAD) if a.head else None
+    sig = tuple(float(x) for x in a.sig.split(",")) if a.sig else None
+    rows = {}
+    for clip in sorted(al):
+        gt3, K, W, H, info = _aist_setup(clip)
+        fps = 29.97
+        if a.arm == "a":
+            z = np.load(os.path.join(REPO, "out", "distill", "selftrack", "v05s", clip + ".npz"))
+            rel, uv = z["rel"], z["uv"]
+        else:
+            pre = dict(np.load(os.path.join(OUT, "pre_" + a.rtmw, "aist", clip + ".npz")))
+            out = run_b(pre, W, H, fps, K, a.N, head=head, sig=sig)
+            rel = out["rel_head"] if a.head else out["rel_raw"]
+            f_, c_ = float(K[0][0]), (float(K[0][2]), float(K[1][2]))
+            Xr = out["rel_raw"].astype(np.float64) + out["cam_raw"][:, None]
+            z_ = np.maximum(Xr[..., 2], 0.1)
+            proj = np.stack([f_ * Xr[..., 0] / z_ + c_[0], f_ * Xr[..., 1] / z_ + c_[1]], -1)
+            u_ = pre["uv"].astype(np.float64)
+            ins = (u_[..., 0] >= 0) & (u_[..., 0] <= W) & (u_[..., 1] >= 0) & (u_[..., 1] <= H) & (pre["sc"] > 0.3)
+            uv = np.where(ins[..., None], u_, proj)
+        pl = Placement(W, H, fps, K=K)
+        cam = np.stack([pl.step(rel[i], uv[i])["cam_t"] for i in range(len(rel))])
+        rows[clip] = score_aist_arrays(rel, cam, gt3, K)
+    fr = np.array([r["frames"] for r in rows.values()], float)
+    summ = {k: round(float(np.average([r[k] for r in rows.values()], weights=fr)), 4) for k in next(iter(rows.values()))
+            if k != "frames"}
+    summ["frames"], summ["clips"] = int(fr.sum()), len(rows)
+    name = "a" if a.arm == "a" else f"b_{a.rtmw}_N{a.N}{'_head' if a.head else ''}{a.tag}"
+    print(name, json.dumps(summ))
+    json.dump({"summary": summ, "per_clip": rows}, open(os.path.join(OUT, f"aist_{name}.json"), "w"), indent=1)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["a", "score", "preb", "b"])
+    ap.add_argument("cmd", choices=["a", "score", "preb", "b", "preb_aist", "aist"])
     ap.add_argument("--split", default="val")
     ap.add_argument("--arm", default="a")
     ap.add_argument("--rtmw", default="l", choices=["l", "x"])
     ap.add_argument("--N", type=int, default=3)
     ap.add_argument("--bones", default="student", choices=["student", "gt"])
     ap.add_argument("--head", action="store_true")
+    ap.add_argument("--sig", help="fit sigmas: px,bone,prior_xy,prior_z,prev (default 8,0.005,0.15,0.06,0.08)")
+    ap.add_argument("--def-w", type=float, default=1.0, help="reprojection weight for hips/shoulders/face points")
+    ap.add_argument("--tag", default="")
+    ap.add_argument("--place", action="store_true", help="root by placement on the fitted pose")
     a = ap.parse_args(argv)
-    {"a": arm_a, "score": score, "preb": preb, "b": arm_b}[a.cmd](a)
+    {"a": arm_a, "score": score, "preb": preb, "b": arm_b, "preb_aist": preb_aist, "aist": aist}[a.cmd](a)
 
 
 
@@ -377,7 +503,11 @@ def pre_b(frames, W, H, fps, det, eng, rtmw):
     return r
 
 
-def run_b(pre, W, H, fps, K, N, L_gt=None, head=None, sig=None, conf=0.3):
+# per-point reprojection weight: RTMW's COCO-style hips / shoulders / face points sit elsewhere than our SMPL-X joints
+REPROJ_W = np.ones(75)
+
+
+def run_b(pre, W, H, fps, K, N, L_gt=None, head=None, sig=None, conf=0.3, wdef=None):
     """Arm B from a precompute: student every Nth frame (its 3D the prior, its first ~2 s of frames the bone lengths,
     then locked; or L_gt), RTMW 2D every frame, the skeleton fit, then (optional) the temporal head and placement."""
     from .temporal import apply_track
@@ -396,7 +526,7 @@ def run_b(pre, W, H, fps, K, N, L_gt=None, head=None, sig=None, conf=0.3):
                 L = bone_lengths(np.stack(early))
         uv, sc = pre["uv"][i].astype(np.float64), pre["sc"][i]
         inside = (uv[:, 0] >= 0) & (uv[:, 0] <= W) & (uv[:, 1] >= 0) & (uv[:, 1] <= H)
-        w = np.where(inside & (sc > conf), np.clip(sc, 0, 1), 0.0)
+        w = np.where(inside & (sc > conf), np.clip(sc, 0, 1), 0.0) * (REPROJ_W if wdef is None else wdef)
         t0 = time.perf_counter()
         X = fit_frame(uv, w, f, c, L, S_last, X, **({"sig": sig} if sig else {}))
         ms.append((time.perf_counter() - t0) * 1e3)
