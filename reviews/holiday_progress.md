@@ -13,7 +13,7 @@ updated after each chunk of work. It is also the working session's memory across
 | step | branch | PR | status |
 |---|---|---|---|
 | S1 first speed step (self-tracking crop, placement.py, lean live path) | claude/speed-step (stacked on #15) | #19 | **done, all bars pass**; board card e84 |
-| S2 2D-first bake-off (EgoBody loader, student vs RTMPose + fitted skeleton) | – | – | EgoBody extracting |
+| S2 2D-first bake-off (EgoBody loader, student vs RTMPose + fitted skeleton) | claude/bakeoff-2d (stacked on S1) | – | loader verified; arm A val done, test running; arm B precompute running |
 | S3 AR1 first build (placement vs SAM cam_t, 30 clips) | – | – | placement.py ready (S1); S1 already measured travel + absolute depth vs SAM |
 
 ## Log
@@ -45,4 +45,22 @@ updated after each chunk of work. It is also the working session's memory across
 - **S1 done: PR #19, card e84.** Report: `reviews/distill/s1_speed_step.md`.
 - **Noted, not touched:** a live server on :8771 (body=student), started from the control panel about 2 days ago.
   It looks like Eli's, so it's left running.
-- **Next:** S2, starting with the EgoBody loader (val + test extraction in progress).
+- **S2: EgoBody loader done and verified** (`mocap/distill/egobody.py`).
+  - Interactee SMPL-X → our 75 points in the HoloLens PV camera via `world2pv[ts] · kinect2holo`. The PV axes are
+    OpenGL-style (y and z flipped).
+  - Median **8.8 px** to the shipped OpenPose 2D; the other conventions are off by 406 px. 20 val frames checked
+    by eye (local only: `out/egobody/check/val_20.jpg`).
+- **S2 arm A on EgoBody val** (17 recordings, 23,332 frames):
+  - overlay 28.4 px (body), 37.8 px (12 limbs);
+  - root depth error 8.3 cm;
+  - MPJPE 101 mm, PA-MPJPE 57.4 mm;
+  - 7.1% depth flips;
+  - accel error 18.7.
+
+  The test split is running detached (`out/distill/bakeoff/a_test.log`).
+- **S2 RTMW:** official mmpose ONNX (rtmw-dw-l-m 256×192 and rtmw-dw-x-l 384×288) → TensorRT FP16, **3.4 / 6.0 ms**
+  per frame. `onnxconverter-common` was added to `.venv-trt` (uv, `--no-deps`).
+  - On in-frame points RTMW's 2D beats the student's: limbs 14.8 vs 22.5 px. The mapping is verified.
+  - Out-of-frame points (EgoBody's cut-off legs) can't be placed by RTMW, so they come from the student.
+- **S2 arm B fit:** Gauss–Newton, 3.8 ms/frame on the CPU, 5.7 mm error on synthetic 3 px noise. The val
+  precompute (RTMW + student on the same boxes) is running.
