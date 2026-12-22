@@ -12,9 +12,9 @@ updated after each chunk of work. It is also the working session's memory across
 ## Steps
 | step | branch | PR | status |
 |---|---|---|---|
-| S1 first speed step (self-tracking crop, placement.py, lean live path) | claude/speed-step (stacked on claude/aistpp-eval, #15, for the AIST++ scorer) | – | offline bars pass; lean live path + latency next |
+| S1 first speed step (self-tracking crop, placement.py, lean live path) | claude/speed-step (stacked on #15) | #19 | **done, all bars pass**; board card e84 |
 | S2 2D-first bake-off (EgoBody loader, student vs RTMPose + fitted skeleton) | – | – | EgoBody extracting |
-| S3 AR1 first build (placement vs SAM cam_t, 30 clips) | – | – | waits for S1's placement.py |
+| S3 AR1 first build (placement vs SAM cam_t, 30 clips) | – | – | placement.py ready (S1); S1 already measured travel + absolute depth vs SAM |
 
 ## Log
 
@@ -38,4 +38,11 @@ updated after each chunk of work. It is also the working session's memory across
   - MediaPipe re-detects on 3.3% of frames (median), 25.8% at most (expressions, a face close-up).
   - Full velocity extrapolation fed the student's noise back (pops 4.09). Half velocity plus a 3 Hz One-Euro
     filter on the box fixed it.
-- **Next:** the lean live path (no FrameTracker, no solver), then latency by 30 fps replay (≤ 45/60 ms, ≥ 30 fps).
+- **S1 latency, passed:** `tools/speed_replay.py`, 6 clips at 30 fps, test port 8795.
+  - lean, face off: **19.2 / 21.8 ms** p50/p95 at **30.1 fps**;
+  - lean, MediaPipe face: 21.1 / 32.2 ms;
+  - today's student mode: 85.2 / 103.4 ms at 25.3 fps.
+- **S1 done: PR #19, card e84.** Report: `reviews/distill/s1_speed_step.md`.
+- **Noted, not touched:** a live server on :8771 (body=student), started from the control panel about 2 days ago.
+  It looks like Eli's, so it's left running.
+- **Next:** S2, starting with the EgoBody loader (val + test extraction in progress).
