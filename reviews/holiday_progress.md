@@ -183,3 +183,12 @@ updated after each chunk of work. It is also the working session's memory across
   - a faint blurred-hand trace;
   - the floor shadow on the dance clip;
   - erase v2 is 320 ms a frame on the CPU (speed round).
+- **Jitter follow-up** (Eli: "Why is it a lot more jittery now?" / "Yes, fix the jitter"):
+  - **Cause, measured:** camera-space placement follows per-frame 2D noise that the old whole-take blur hid
+    (hips and head 2–4× more shake).
+  - **Fix:** a causal One-Euro on the overlay position (1.5 Hz, beta 0.7).
+  - **Results:**
+    - jitter is back to the old level (Eli's clip 0.56 → 0.19, old 0.18);
+    - error to the person 2.6–3.3% (old 11–28%);
+    - ≤ 1 frame extra lag on fast moves.
+  - **Delivered:** the page has the new videos; added to PR #24.
