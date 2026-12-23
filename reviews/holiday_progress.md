@@ -162,3 +162,24 @@ updated after each chunk of work. It is also the working session's memory across
   - **Fixed along the way:** box-only SAM prompts sometimes segmented the wall, so the reference is now re-prompted
     with keypoints (65 frames); MI-GAN's seam (dilated hole).
 - **Waiting on Eli:** M1 review (does he prefer erase in the side-by-side?) and the PR #22 v2 review.
+
+### Dec 23: M1b, overlay accuracy (Eli: "Before the speed improvements, I want to achieve stronger accuracy")
+- **PR #24** (stacked on #23), card e89. Private before/after page with the same clips.
+- **Causes, measured first:**
+  - Jumps and drift: the render used the VR-world placement (whole-take root blur, re-grounding, a pitch
+    mismatch).
+  - Too big: the chibi was scaled to leg length.
+  - Re-entry float: the avatar stayed on screen while Eli was untracked, plus 2 collapsed frames at 3.5–6.4 m and
+    the smoothing glide.
+  - Erase traces: untracked frames weren't erased, exposure mismatch, blurred limbs, edge strips.
+- **Fixes:**
+  - camera-space overlay placement, with show/hide by tracking and body scale;
+  - whole-body scale;
+  - erase v2: gain map, change blobs touching the person, border snap, all persons when untracked.
+- **Numbers:**
+  - avatar-vs-person 0.15 → 0.01 (hips) on Eli's clip, 0.41 → 0.02 (feet) on AIST;
+  - erase leak < 1% at 67 ms lag: 30 clips 0.913, Eli 0.894.
+- **Left:**
+  - a faint blurred-hand trace;
+  - the floor shadow on the dance clip;
+  - erase v2 is 320 ms a frame on the CPU (speed round).
