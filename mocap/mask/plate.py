@@ -122,3 +122,144 @@ class TorchPlate:
         out = torch.where((hole & self.known)[..., None], self.plate, f)
         a = avatar_rgba[..., 3:4].float() / 255.0
         return (out * (1 - a) + avatar_rgba[..., :3].float() * a).byte()
+
+
+def snap_to_border(m, reach=48):
+    """A person cut by the image edge leaves a strip between the mask and the edge (motion blur, the mask's soft
+    border): where the erase region comes within `reach` px of an edge, extend it to that edge, row by row."""
+    H, W = m.shape
+    out = m.copy()
+    r = min(reach, W // 4)
+    left, right = m[:, :r], m[:, W - r:][:, ::-1]
+    for band, flip in ((left, False), (right, True)):
+        has = band.any(1)
+        first = np.argmax(band, 1)
+        cols = np.arange(r)[None, :] < first[:, None]
+        fill = has[:, None] & cols
+        if flip:
+            out[:, W - r:] |= fill[:, ::-1]
+        else:
+            out[:, :r] |= fill
+    r = min(reach, H // 4)
+    top, bot = m[:r, :], m[H - r:, :][::-1, :]
+    for band, flip in ((top, False), (bot, True)):
+        has = band.any(0)
+        first = np.argmax(band, 0)
+        rows = np.arange(r)[:, None] < first[None, :]
+        fill = has[None, :] & rows
+        if flip:
+            out[H - r:, :] |= fill[::-1, :]
+        else:
+            out[:r, :] |= fill
+    return out
+
+
+def gain_map(rgb, plate, clean, grid=(18, 32), min_px=40, cap=None):
+    """Per-channel local gain frame/plate on a coarse grid (median ratio over clean background pixels), holes in
+    the grid filled from neighbours, upsampled smoothly -> (H, W, 3). Absorbs auto-exposure, white balance and
+    slow lighting changes, which a single global gain does not (M1b: 5.7 -> see report)."""
+    import cv2
+    H, W = clean.shape
+    gh, gw = grid
+    f = rgb.astype(np.float32) + 1.0
+    p = plate.astype(np.float32) + 1.0
+    G = np.ones((gh, gw, 3), np.float32)
+    wgt = np.zeros((gh, gw), np.float32)
+    ys = np.linspace(0, H, gh + 1).astype(int)
+    xs = np.linspace(0, W, gw + 1).astype(int)
+    for i in range(gh):
+        for j in range(gw):
+            c = clean[ys[i]:ys[i + 1], xs[j]:xs[j + 1]]
+            if c.sum() >= min_px:
+                r = f[ys[i]:ys[i + 1], xs[j]:xs[j + 1]][c] / p[ys[i]:ys[i + 1], xs[j]:xs[j + 1]][c]
+                G[i, j] = np.median(r, 0)
+                wgt[i, j] = 1.0
+    if wgt.sum() == 0:
+        return np.ones((H, W, 3), np.float32)
+    if wgt.min() == 0:                                     # fill empty cells: normalised blur of the known ones
+        k = (0, 0)
+        num = cv2.GaussianBlur(G * wgt[..., None], k, 2.0)
+        den = cv2.GaussianBlur(wgt, k, 2.0)[..., None]
+        glob = np.median(G[wgt > 0], 0)
+        Gf = np.where(den > 1e-3, num / np.maximum(den, 1e-6), glob)
+        G = np.where(wgt[..., None] > 0, G, Gf)
+    G = np.clip(G, 0.5, 2.0)
+    if cap is not None:                                    # local gain stays near the frame's overall gain
+        g0 = np.median(G[wgt > 0], 0)
+        G = np.clip(G, g0 * (1 - cap), g0 * (1 + cap))
+    return cv2.resize(G, (W, H), interpolation=cv2.INTER_CUBIC)
+
+
+class Eraser:
+    """Erase v2 (M1b). Per frame:
+    1. bg = plate x local gain map (fit on clean background);
+    2. change = pixels that differ from bg; the changed blobs that touch the person mask are the person too
+       (lagging limbs, edge strips, motion blur, shadows, held objects) and join the erase region;
+    3. the erase region minus the avatar is filled from bg (feathered seam), never-seen pixels by the fallback
+       capture or MI-GAN (cached);
+    4. the plate learns only from pixels outside the dilated erase region."""
+
+    def __init__(self, H, W, k=5, alpha=0.05, touch=20, thr=float(__import__("os").environ.get("ERASE_THR", "10")), fallback=None):
+        self.p = Plate(H, W, k=k, alpha=alpha, fallback=fallback)
+        self.touch, self.thr = touch, thr
+        self.prev_erase = np.zeros((H, W), bool)
+
+    def step(self, rgb, person, avatar=None, inpaint=None):
+        import cv2
+        from .seg import dilate
+        p = self.p
+        H, W = person.shape
+        av = np.zeros((H, W), bool) if avatar is None else avatar
+        near = dilate(person.astype(np.uint8) * 255, 30) > 0
+        clean = p.known & ~near & ~self.prev_erase
+        if p.known.any():
+            # two passes: anything that disagrees strongly with a first fit (a blurred limb no mask caught) is not
+            # background and must not tint the gain
+            G0 = gain_map(rgb, p.plate, clean)
+            r0 = np.abs(rgb.astype(np.float32) - p.plate * G0).max(-1)
+            G = gain_map(rgb, p.plate, clean & (r0 < 3 * self.thr), cap=0.15)
+        else:
+            G = np.ones((H, W, 3), np.float32)
+        bg = np.clip(p.plate * G, 0, 255)
+        erase = person.copy()
+        resid_px = 0
+        if p.known.any():
+            diff = np.abs(rgb.astype(np.float32) - bg).max(-1)
+            noise = float(np.median(diff[clean])) if clean.sum() > 1000 else 4.0
+            ch = (diff > max(self.thr, 4.0 * noise)) & p.known
+            ch = cv2.morphologyEx(ch.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+            ch = cv2.morphologyEx(ch, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+            nl, lab = cv2.connectedComponents(ch, connectivity=8)
+            if nl > 1:
+                touch = dilate(person.astype(np.uint8) * 255, self.touch) > 0
+                hit = np.unique(lab[touch & (lab > 0)])
+                if len(hit):
+                    res = np.isin(lab, hit)
+                    if res.sum() < 3 * max(person.sum(), 1) + 20000:     # not an exposure blow-out
+                        res = dilate(res.astype(np.uint8) * 255, 3) > 0
+                        resid_px = int((res & ~person).sum())
+                        erase |= res
+        erase = snap_to_border(erase)
+        hole = erase & ~av
+        out = rgb.copy()
+        need = hole & ~p.known & ~p.filled
+        if need.any() and p.fallback is not None:
+            p.plate[need] = p.fallback[need]
+            p.filled |= need
+        elif need.any() and inpaint is not None:
+            src = np.where((p.known | p.filled)[..., None], bg, rgb.astype(np.float32)).astype(np.uint8)
+            res_ = inpaint(src, need)
+            p.plate[need] = res_[need].astype(np.float32) / np.maximum(G[need], 1e-3)
+            p.filled |= need
+        bg = np.clip(p.plate * G, 0, 255)                                 # with any new inpaint
+        have = hole & (p.known | p.filled)
+        a = cv2.GaussianBlur(have.astype(np.float32), (0, 0), 1.5)
+        a = np.maximum(a, have.astype(np.float32))[..., None]           # full inside, soft 2-3 px outside
+        out = (rgb.astype(np.float32) * (1 - a) + bg * a).astype(np.uint8)
+        p.update(rgb, dilate(erase.astype(np.uint8) * 255, 15) > 0)
+        self.prev_erase = erase
+        nh = max(int(hole.sum()), 1)
+        self.last_bg, self.last_clean = bg, clean
+        return out, erase, {"hole_px": int(hole.sum()), "residue_added_px": resid_px,
+                            "from_plate": float((hole & p.known).sum() / nh),
+                            "from_inpaint": float((hole & p.filled & ~p.known).sum() / nh)}

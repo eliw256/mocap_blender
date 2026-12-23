@@ -251,6 +251,85 @@ def run_fill(clip):
         np.median(fp) if len(fp) else -1, np.median(pp) if pp else -1, np.median(pm) if pm else -1), flush=True)
 
 
+M1B = os.path.join(REPO, "out", "mask", "m1b")
+
+
+def run_fill2(clip, lag=0, mask="yrvm", video=True):
+    """Erase v2 + the M1b overlay (camera-space chibi): leak vs the reference, fill error on clean background
+    (raw plate vs gain-matched), untracked frames, and A|B frames for the side-by-side."""
+    import cv2
+    from mocap.mask import seg as SG
+    from mocap.mask.plate import Eraser, MiGAN
+    from mocap.mask.store import MaskReader
+    L = np.load(os.path.join(LEAN, clip + ".npz"))
+    W, H = int(L["W"]), int(L["H"])
+    oj = json.load(open(os.path.join(M1B, "place", clip + ".overlay.json")))
+    show = np.array(oj["show"])
+    d = os.path.join(MASKS, clip)
+    rd = {k: MaskReader(os.path.join(d, k + ".npz")) for k in (mask, "yall", "ref")}
+    er, mig = Eraser(H, W), MiGAN()
+    cdir = os.path.join(M1B, "chibi", clip)
+    vd = os.path.join(M1B, "video", clip)
+    if video:
+        os.makedirs(vd, exist_ok=True)
+    rows, ms = [], []
+    for fi, fr in frames(clip):
+        src = max(0, fi - lag)
+        if show[src] or rd[mask].get(src).any():
+            pm = rd[mask].get(src) > 127
+        else:
+            pm = rd["yall"].get(src) > 127                   # nobody tracked: erase every person in view
+        pm = SG.dilate(pm.astype(np.uint8) * 255, 10) > 0
+        png = os.path.join(cdir, "f_%04d.png" % (fi + 1))
+        rgba = cv2.imread(png, cv2.IMREAD_UNCHANGED) if os.path.exists(png) else None
+        if rgba is not None and not show[fi]:
+            rgba[..., 3] = 0                                 # hidden: not tracked, or a collapsed body
+        av = (rgba[..., 3] > 250) if rgba is not None else None
+        t = time.perf_counter()
+        out, erase, st = er.step(fr, pm, av, inpaint=mig)
+        ms.append((time.perf_counter() - t) * 1e3)
+        if fi in rd["ref"]:
+            R = rd["ref"].get(fi) > 127
+            if R.sum() >= 500:
+                cov = erase | (av if av is not None else False)
+                clean = er.last_clean
+                rows.append({"t": fi, "leak": float((R & ~cov).sum() / R.sum()),
+                             "fill_err_gain": float(np.mean(np.abs(er.last_bg[clean] - fr[clean]))) if clean.sum() > 1000 else None,
+                             "fill_err_raw": float(np.mean(np.abs(er.p.plate[clean] - fr[clean]))) if clean.sum() > 1000 else None,
+                             "residue": st["residue_added_px"] / max(int(R.sum()), 1)})
+        if video and rgba is not None:
+            al = rgba[..., 3:4].astype(np.float32) / 255.0
+            col = rgba[..., 2::-1].astype(np.float32)
+            A = (fr * (1 - al) + col * al).astype(np.uint8)
+            B = (out * (1 - al) + col * al).astype(np.uint8)
+            cv2.imwrite(os.path.join(vd, "%05d.jpg" % fi), np.hstack([A, B])[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 88])
+    lk = np.array([r["leak"] for r in rows])
+    fe = np.array([[r["fill_err_raw"], r["fill_err_gain"]] for r in rows if r["fill_err_gain"] is not None])
+    res = {"clip": clip, "lag": lag, "mask": mask, "frames": len(rows),
+           "leak_share_under_1pct": round(float(np.mean(lk < 0.01)), 3), "leak_median_pct": round(100 * float(np.median(lk)), 2),
+           "leak_p90_pct": round(100 * float(np.percentile(lk, 90)), 2),
+           "bg_err_raw_vs_gain": [round(float(np.median(fe[:, 0])), 2), round(float(np.median(fe[:, 1])), 2)] if len(fe) else None,
+           "ms_p50_p95_offline_cpu": [round(float(np.median(ms)), 1), round(float(np.percentile(ms, 95)), 1)]}
+    os.makedirs(os.path.join(M1B, "erase"), exist_ok=True)
+    json.dump({"summary": res, "rows": rows}, open(os.path.join(M1B, "erase", f"{clip}_lag{lag}_{mask}.json"), "w"))
+    print(json.dumps(res), flush=True)
+
+
+def run_yall(clip):
+    """Every person YOLO sees (no matching): what to erase while nobody is tracked (M1b)."""
+    from ultralytics import YOLO
+    from mocap.mask import seg as SG
+    from mocap.mask.store import MaskWriter
+    y = YOLO(os.path.join(SG.MODELS, "yolo11s-seg.pt"))
+    w = MaskWriter(os.path.join(MASKS, clip, "yall.npz"))
+    for fi, fr in frames(clip):
+        r = y(np.ascontiguousarray(fr[..., ::-1]), classes=[0], conf=0.3, retina_masks=True, half=True, verbose=False)[0]
+        m = (r.masks.data.cpu().numpy() > 0.5).any(0) if r.masks is not None else np.zeros(fr.shape[:2], bool)
+        w.add(fi, m.astype(np.uint8) * 255)
+    w.close()
+    print(clip, "yall done", flush=True)
+
+
 def run_refix(clip):
     """Validate the reference on every scored frame (>= 60% of in-frame body keypoints inside); re-prompt SAM with
     keypoints where it fails; a frame that still fails gets an empty reference (dropped from the metrics)."""
@@ -498,6 +577,12 @@ if __name__ == "__main__":
                 run_seg(c)
         elif cmd == "metrics":
             run_metrics(c)
+        elif cmd == "fill2":
+            run_fill2(c, lag=int(os.environ.get("LAG", "0")), mask=os.environ.get("MASK", "yrvm"),
+                      video=os.environ.get("VIDEO", "1") == "1")
+        elif cmd == "yall":
+            if not os.path.exists(os.path.join(MASKS, c, "yall.npz")):
+                run_yall(c)
         elif cmd == "refix":
             run_refix(c)
         elif cmd == "fastseg":
