@@ -57,6 +57,19 @@ try:
     sc.eevee.taa_render_samples = 4
 except Exception:
     pass
+# light and world as the weasel overlay had them (colour only matters for the side-by-side; alpha is the same)
+ld = bpy.data.lights.new("Key", "SUN")
+ld.energy = 3.0
+lo = bpy.data.objects.new("Key", ld)
+lo.rotation_euler = (math.radians(50), 0, math.radians(-30))
+sc.collection.objects.link(lo)
+if sc.world is None:
+    sc.world = bpy.data.worlds.new("W")
+sc.world.use_nodes = True
+bg = sc.world.node_tree.nodes.get("Background")
+if bg:
+    bg.inputs[0].default_value = (0.6, 0.6, 0.62, 1)
+    bg.inputs[1].default_value = 0.8
 sc.frame_start, sc.frame_end, sc.frame_step = 1, cj["frames"], step
 sc.render.filepath = os.path.join(out, "f_")
 print("[m1 render] scale", round(s, 3), "lens mm", round(cam_d.lens, 1), "frames", cj["frames"], "step", step)

@@ -180,13 +180,93 @@ class SamRef:
         from ultralytics import SAM
         self.m = SAM(weights)
 
-    def __call__(self, rgb, uv):
+    def __call__(self, rgb, uv, points=False):
+        """points=True adds the visible torso/head/limb keypoints as positive prompts (the box alone sometimes
+        segments the wall behind a close-up person: 42 of 208 frames on Eli's phone clip)."""
         H, W = rgb.shape[:2]
         p = np.asarray(uv)
         b = np.r_[p[:, 0].min(), p[:, 1].min(), p[:, 0].max(), p[:, 1].max()]
         pad = 0.08 * max(b[2] - b[0], b[3] - b[1])
         b = np.clip(b + [-pad, -pad, pad, pad], [0, 0, 0, 0], [W - 1, H - 1, W - 1, H - 1])
-        r = self.m(np.ascontiguousarray(rgb[..., ::-1]), bboxes=[b.tolist()], verbose=False)[0]
+        kw = {}
+        if points:
+            ins = (p[:, 0] >= 0) & (p[:, 0] < W) & (p[:, 1] >= 0) & (p[:, 1] < H)
+            sel = [i for i in (0, 11, 12, 23, 24, 13, 14, 25, 26) if ins[i]]
+            if sel:
+                kw = {"points": [p[sel].tolist()], "labels": [[1] * len(sel)]}
+        r = self.m(np.ascontiguousarray(rgb[..., ::-1]), bboxes=[b.tolist()], verbose=False, **kw)[0]
         if r.masks is None:
             return np.zeros((H, W), np.uint8)
         return (r.masks.data[0].cpu().numpy() > 0.5).astype(np.uint8) * 255
+
+
+class FastMask:
+    """The live form of the yrvm mask, all on the GPU: YOLO11s-seg TensorRT engine at 384x640 (low-res masks,
+    upsampled on the GPU), person match by keypoints sampled on the GPU, held objects, RVM alpha x dilated
+    instance mask, hysteresis, then the erase dilation. step(rgb, uv) -> erase mask, torch bool (H, W) on CUDA."""
+
+    def __init__(self, engine=os.path.join(MODELS, "yolo11s-seg.engine"), rvm_ratio=0.4, dil=10, gate=15,
+                 rvm_every=1):
+        import torch
+        from ultralytics import YOLO
+        self.torch = torch
+        self.y = YOLO(engine, task="segment")
+        self.rvm = RVM(ratio=rvm_ratio)
+        self.dil, self.gate, self.rvm_every = dil, gate, rvm_every
+        self.state, self.alpha, self.i = None, None, 0
+
+    def _dilate(self, m, r):
+        F = self.torch.nn.functional
+        return F.max_pool2d(m[None, None].float(), 2 * r + 1, 1, r)[0, 0] > 0.5 if r > 0 else m
+
+    def step(self, rgb, uv):
+        torch = self.torch
+        from ultralytics.utils import ops
+        H, W = rgb.shape[:2]
+        r = self.y(np.ascontiguousarray(rgb[..., ::-1]), imgsz=(384, 640), retina_masks=False, conf=0.25,
+                   half=True, verbose=False)[0]
+        if self.alpha is None or self.i % self.rvm_every == 0:
+            x = torch.from_numpy(np.ascontiguousarray(rgb)).cuda().permute(2, 0, 1)[None].half() / 255.0
+            with torch.no_grad():
+                _, pha, *self.rvm.rec = self.rvm.m(x, *self.rvm.rec, downsample_ratio=self.rvm.ratio)
+            self.alpha = pha[0, 0].float()
+        self.i += 1
+        empty = torch.zeros((H, W), dtype=torch.bool, device="cuda")
+        if r.masks is None or uv is None:
+            self.state = empty
+            return empty
+        m = ops.scale_masks(r.masks.data[None].float(), (H, W))[0] > 0.5      # (n, H, W) on the GPU
+        cls = r.boxes.cls.int()
+        kp = torch.as_tensor(np.round(np.asarray(uv)).astype(np.int64), device="cuda")
+        body = kp[:33]
+        ok = (body[:, 0] >= 0) & (body[:, 0] < W) & (body[:, 1] >= 0) & (body[:, 1] < H)
+        body = body[ok]
+        inside = m[:, body[:, 1], body[:, 0]].sum(1) * (cls == 0)
+        best = int(torch.argmax(inside))
+        if int(inside[best]) < 3:
+            self.state = empty
+            return empty
+        person = m[best]
+        area = person.sum()
+        hand = kp[HANDS]
+        hok = (hand[:, 0] >= 0) & (hand[:, 0] < W) & (hand[:, 1] >= 0) & (hand[:, 1] < H)
+        hand = hand[hok]
+        held = empty
+        if len(hand) and len(cls) > 1:
+            touch = m[:, hand[:, 1], hand[:, 0]].any(1) & (cls != 0) & (m.sum((1, 2)) < 0.5 * area)
+            if bool(touch.any()):
+                held = m[touch].any(0)
+        a = self.alpha * self._dilate(person, self.gate)
+        st = (a >= 0.6) if self.state is None or self.state.shape != a.shape else (a >= 0.6) | (self.state & (a > 0.3))
+        self.state = st
+        return self._dilate(st | held, self.dil)
+
+
+def ref_valid(ref_u8, uv, frac=0.6):
+    """A reference mask is kept only if it holds at least `frac` of the in-frame body keypoints."""
+    H, W = ref_u8.shape
+    p = np.round(np.asarray(uv)[:33]).astype(int)
+    ins = (p[:, 0] >= 0) & (p[:, 0] < W) & (p[:, 1] >= 0) & (p[:, 1] < H)
+    if ins.sum() < 4:
+        return False
+    return float((ref_u8[p[ins, 1], p[ins, 0]] > 127).mean()) >= frac

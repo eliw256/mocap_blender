@@ -85,7 +85,7 @@ def run_seg(clip):
         np.median(ms["yolo"]), np.median(ms["rvm"]), np.median(ms["ref"]) if ms["ref"] else -1), flush=True)
 
 
-MASK_NAMES = ("mp", "yolo", "yrvm", "yrvm_caps")
+MASK_NAMES = ("mp", "yolo", "yrvm", "yrvm_caps", "fast")
 LAGS = (0, 1, 2, 3)
 DILS = (0, 5, 10, 15)
 WINDOWS = {"eli_phone_test": {"reentry_14_18s": (420, 540), "arm_at_lens_20.5_23.5s": (615, 705)}}
@@ -99,7 +99,7 @@ def run_metrics(clip):
     rel, uvs, cam_t, vis = L["rel"], L["uv"], L["cam_t"], L["vis"]
     W, H, f = int(L["W"]), int(L["H"]), float(L["f_px"])
     d = os.path.join(MASKS, clip)
-    rd = {k: MaskReader(os.path.join(d, k + ".npz")) for k in ("mp", "yolo", "yrvm", "rvm", "ref")}
+    rd = {k: MaskReader(os.path.join(d, k + ".npz")) for k in ("mp", "yolo", "yrvm", "rvm", "ref", "fast")}
     cache = {}
 
     def mask(name, t):
@@ -148,7 +148,7 @@ def run_metrics(clip):
         band = (SG.dilate(Ru, 10) > 0) & ~(cv2.erode(Ru, SG.disk(10)) > 0)
         soft = {"mp": rd["mp"].get(t) / 255.0, "yolo": mask("yolo", t).astype(float),
                 "yrvm": np.where(mask("yrvm", t), np.maximum(rd["rvm"].get(t) / 255.0, 0.5), 0.0),
-                "yrvm_caps": mask("yrvm_caps", t).astype(float)}
+                "yrvm_caps": mask("yrvm_caps", t).astype(float), "fast": mask("fast", t).astype(float)}
         row["edge"] = np.array([np.abs(soft[k][band] - R[band]).mean() for k in MASK_NAMES], np.float32)
         # flicker: consecutive-mask XOR on still frames (body keypoints move < 2 px)
         still = bool(vis[t] and vis[t - 1] and np.median(np.linalg.norm(uvs[t, :33] - uvs[t - 1, :33], axis=-1)) < 2.0)
@@ -233,6 +233,9 @@ def run_fill(clip):
                 syn.append(rec)
                 break
         if clip in VIDEO_CLIPS:
+            lit = os.path.join(M1, "chibi_lit", clip, "f_%04d.png" % (fi + 1))
+            if os.path.exists(lit):
+                rgba = cv2.imread(lit, cv2.IMREAD_UNCHANGED)
             al = rgba[..., 3:4].astype(np.float32) / 255.0
             col = rgba[..., 2::-1].astype(np.float32)                # BGRA -> RGB
             A = (fr * (1 - al) + col * al).astype(np.uint8)
@@ -246,6 +249,51 @@ def run_fill(clip):
     pm = [r["psnr_migan"] for r in syn if "psnr_migan" in r]
     print(clip, "fill", len(stats), "frames; hole from plate median %.3f; synthetic PSNR plate %.1f migan %.1f dB" % (
         np.median(fp) if len(fp) else -1, np.median(pp) if pp else -1, np.median(pm) if pm else -1), flush=True)
+
+
+def run_refix(clip):
+    """Validate the reference on every scored frame (>= 60% of in-frame body keypoints inside); re-prompt SAM with
+    keypoints where it fails; a frame that still fails gets an empty reference (dropped from the metrics)."""
+    from mocap.mask import seg as SG
+    from mocap.mask.store import MaskReader, MaskWriter
+    L = np.load(os.path.join(LEAN, clip + ".npz"))
+    uvs = L["uv"]
+    p = os.path.join(MASKS, clip, "ref.npz")
+    rd = MaskReader(p)
+    sam, w = None, MaskWriter(p + ".tmp.npz")
+    n_bad = n_fixed = n_drop = 0
+    for fi, fr in frames(clip):
+        if fi not in rd:
+            continue
+        m = rd.get(fi)
+        if not SG.ref_valid(m, uvs[fi]):
+            n_bad += 1
+            sam = sam or SG.SamRef()
+            m = sam(fr, uvs[fi][:33], points=True)
+            if SG.ref_valid(m, uvs[fi]):
+                n_fixed += 1
+            else:
+                n_drop += 1
+                m = np.zeros_like(m)
+        w.add(fi, m)
+    w.close(refix=np.array([n_bad, n_fixed, n_drop]))
+    os.replace(p + ".tmp.npz", p)
+    print(clip, "refix: %d invalid, %d re-prompted ok, %d dropped of %d" % (n_bad, n_fixed, n_drop, len(rd.frames)), flush=True)
+
+
+def run_fastseg(clip):
+    """The live GPU form's mask (seg.FastMask, undilated) on every frame, for the same leak sweeps."""
+    from mocap.mask import seg as SG
+    from mocap.mask.store import MaskWriter
+    L = np.load(os.path.join(LEAN, clip + ".npz"))
+    uvs, vis = L["uv"], L["vis"]
+    fm = SG.FastMask(dil=0)
+    w = MaskWriter(os.path.join(MASKS, clip, "fast.npz"))
+    for fi, fr in frames(clip):
+        e = fm.step(fr, uvs[fi] if vis[fi] else None)
+        w.add(fi, e.byte().mul(255).cpu().numpy())
+    w.close()
+    print(clip, "fastseg done", flush=True)
 
 
 def run_time(clip="eli_phone_test", secs=60.0, name="alone"):
@@ -293,7 +341,147 @@ def run_time(clip="eli_phone_test", secs=60.0, name="alone"):
     print(name, json.dumps(res), flush=True)
 
 
+def run_time_fast(clip="eli_phone_test", secs=60.0, name="fast_alone", rvm_ratio=0.4, rvm_every=1):
+    """The GPU-side form (seg.FastMask + TorchPlate): mask + fill + composite per frame, p50/p95."""
+    import torch
+    from mocap.mask import seg as SG
+    from mocap.mask.plate import TorchPlate
+    L = np.load(os.path.join(LEAN, clip + ".npz"))
+    uvs, vis = L["uv"], L["vis"]
+    W, H = int(L["W"]), int(L["H"])
+    fr_all = [fr for _, fr in frames(clip)]
+    fm, plate = SG.FastMask(rvm_ratio=rvm_ratio, rvm_every=rvm_every), TorchPlate(H, W)
+    avatar = torch.zeros((H, W, 4), dtype=torch.uint8, device="cuda")
+    ms = {"mask": [], "plate": [], "total": []}
+    t_end, i = time.time() + secs, 0
+    while time.time() < t_end:
+        fi = i % len(fr_all)
+        torch.cuda.synchronize(); t0 = time.perf_counter()
+        e = fm.step(fr_all[fi], uvs[fi] if vis[fi] else None)
+        torch.cuda.synchronize(); t1 = time.perf_counter()
+        out = plate.step(torch.from_numpy(fr_all[fi]).cuda(), e, e, avatar)
+        torch.cuda.synchronize(); t2 = time.perf_counter()
+        for k, v in zip(("mask", "plate", "total"), (t1 - t0, t2 - t1, t2 - t0)):
+            ms[k].append(v * 1e3)
+        i += 1
+    res = {k: {"p50": round(float(np.median(v[30:])), 2), "p95": round(float(np.percentile(v[30:], 95)), 2)}
+           for k, v in ms.items()}
+    res.update(frames=i, rvm_ratio=rvm_ratio, rvm_every=rvm_every)
+    os.makedirs(os.path.join(M1, "timing"), exist_ok=True)
+    json.dump(res, open(os.path.join(M1, "timing", name + ".json"), "w"), indent=1)
+    print(name, json.dumps(res), flush=True)
+
+
+def run_report():
+    """Aggregate per-frame metrics -> out/mask/m1/report.json (the numbers in reviews/mask/m1_erase_vs_costume.md)."""
+    rows = {}
+    for c in clips():
+        p = os.path.join(MASKS, c, "metrics.npz")
+        if os.path.exists(p):
+            z = dict(np.load(p))
+            if len(z["t"]):
+                rows[c] = z
+    groups = {"30 clips": [c for c in rows if c != "eli_phone_test"], "Eli's phone clip": ["eli_phone_test"]}
+
+    def cat(cs, k, sel=None):
+        out = []
+        for c in cs:
+            v = rows[c][k]
+            if sel is not None:
+                v = v[sel(c)]
+            out.append(v)
+        return np.concatenate(out) if out else np.zeros(0)
+
+    def summ(x):
+        x = np.asarray(x, float)
+        return {"median_pct": round(100 * float(np.median(x)), 2), "p90_pct": round(100 * float(np.percentile(x, 90)), 2),
+                "share_under_1pct": round(float(np.mean(x < 0.01)), 3), "frames": int(len(x))}
+
+    rep = {}
+    sels = {"all": None}
+    win = WINDOWS["eli_phone_test"]
+    for wn, (a0, a1) in win.items():
+        sels[wn] = (lambda a0, a1: (lambda c: (rows[c]["t"] >= a0) & (rows[c]["t"] < a1)))(a0, a1)
+    for g, cs in groups.items():
+        cs = [c for c in cs if c in rows]
+        if not cs:
+            continue
+        for sn, sel in sels.items():
+            if sn != "all" and g != "Eli's phone clip":
+                continue
+            key = g if sn == "all" else f"{g}: {sn}"
+            leakB = cat(cs, "leakB", sel)
+            if not len(leakB):
+                continue
+            r = {"costume_A": {an: summ(cat(cs, "leakA_" + an, sel)) for an in ("chibi", "full")}, "erase_B": {}}
+            for mi, mn in enumerate(MASK_NAMES):
+                for li, lag in enumerate(LAGS):
+                    for di, dl in enumerate(DILS):
+                        for mo in (0, 1):
+                            if mo and lag == 0:
+                                continue
+                            for ai, an in enumerate(("chibi", "full")):
+                                r["erase_B"][f"{mn}|lag{lag}|dil{dl}|{'motion' if mo else 'plain'}|{an}"] = summ(leakB[:, mi, li, di, mo, ai])
+            over = cat(cs, "over", sel)
+            r["over_erase_median_pct"] = {f"{mn}|lag{lag}|dil{dl}|{'motion' if mo else 'plain'}":
+                                          round(100 * float(np.median(over[:, mi, li, di, mo])), 1)
+                                          for mi, mn in enumerate(MASK_NAMES) for li, lag in enumerate(LAGS)
+                                          for di, dl in enumerate(DILS) for mo in (0, 1) if not (mo and lag == 0)}
+            edge = cat(cs, "edge", sel)
+            r["edge_err"] = {mn: round(float(np.nanmean(edge[:, mi])), 3) for mi, mn in enumerate(MASK_NAMES)}
+            still = cat(cs, "still", sel).astype(bool)
+            fl = cat(cs, "flicker", sel)
+            r["flicker_still_median_pct"] = {mn: round(100 * float(np.median(fl[still, mi])), 2) if still.any() else None
+                                             for mi, mn in enumerate(MASK_NAMES)}
+            r["still_frames"] = int(still.sum())
+            rep[key] = r
+    # pass bar: leak < 1% on >= 90% of frames at lag 2 (67 ms), dilation <= 15 px; best config per mask
+    for key, r in rep.items():
+        best = {}
+        for mn in MASK_NAMES:
+            for an in ("chibi", "full"):
+                cands = [(v["share_under_1pct"], k) for k, v in r["erase_B"].items()
+                         if k.startswith(mn + "|lag2|") and k.endswith("|" + an)]
+                sh, k = max(cands)
+                best[f"{mn}|{an}"] = {"config": k, "share_under_1pct": sh, "passes": sh >= 0.9}
+        r["pass_bar_lag2"] = best
+    fill = {}
+    for c in clips():
+        p = os.path.join(MASKS, c, "fill.json")
+        if os.path.exists(p):
+            fill[c] = json.load(open(p))
+    fp = [s["from_plate"] for c, d in fill.items() for s in d["fill"] if s["hole_px"]]
+    pp = [r["psnr_plate"] for c, d in fill.items() for r in d["synthetic"] if "psnr_plate" in r]
+    pm = [r["psnr_migan"] for c, d in fill.items() for r in d["synthetic"] if "psnr_migan" in r]
+    mg = [d["ms"]["migan"][0] for d in fill.values() if d["ms"].get("migan")]
+    rep["fill"] = {"hole_from_plate_median": round(float(np.median(fp)), 3) if fp else None,
+                   "hole_from_plate_mean": round(float(np.mean(fp)), 3) if fp else None,
+                   "synthetic_psnr_plate_median": round(float(np.median(pp)), 1) if pp else None,
+                   "synthetic_psnr_migan_median": round(float(np.median(pm)), 1) if pm else None,
+                   "migan_ms_median": round(float(np.median(mg)), 1) if mg else None, "clips": len(fill)}
+    if "eli_phone_test" in fill:
+        e = [s["from_plate"] for s in fill["eli_phone_test"]["fill"] if s["hole_px"]]
+        rep["fill"]["eli_hole_from_plate_median"] = round(float(np.median(e)), 3) if e else None
+    json.dump(rep, open(os.path.join(M1, "report.json"), "w"), indent=1)
+    for key, r in rep.items():
+        if key == "fill":
+            continue
+        print("==", key, "frames", r["costume_A"]["chibi"]["frames"])
+        print("  costume A leak:", {an: (v["median_pct"], v["share_under_1pct"]) for an, v in r["costume_A"].items()})
+        for k, v in r["pass_bar_lag2"].items():
+            print("  erase best @lag2", k, v["config"], v["share_under_1pct"], "PASS" if v["passes"] else "fail")
+    print("fill", rep["fill"])
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "report":
+        run_report()
+        raise SystemExit
+    if sys.argv[1] == "time_fast":
+        a = sys.argv[2:]
+        run_time_fast(a[0] if a else "eli_phone_test", float(a[1]) if len(a) > 1 else 60.0, a[2] if len(a) > 2 else "fast_alone",
+                      float(a[3]) if len(a) > 3 else 0.4, int(a[4]) if len(a) > 4 else 1)
+        raise SystemExit
     if sys.argv[1] == "time":
         run_time(*(sys.argv[2:3] or ["eli_phone_test"]), secs=float(sys.argv[3]) if len(sys.argv) > 3 else 60.0,
                  name=sys.argv[4] if len(sys.argv) > 4 else "alone")
@@ -310,6 +498,11 @@ if __name__ == "__main__":
                 run_seg(c)
         elif cmd == "metrics":
             run_metrics(c)
+        elif cmd == "refix":
+            run_refix(c)
+        elif cmd == "fastseg":
+            if not os.path.exists(os.path.join(MASKS, c, "fast.npz")):
+                run_fastseg(c)
         elif cmd == "fill":
             run_fill(c)
         else:
