@@ -150,3 +150,15 @@ updated after each chunk of work. It is also the working session's memory across
   - leak sweeps over mask × lag 0–3 × dilation 0–15 px × motion dilation;
   - a GPU fast path and its timings.
 - **Inputs from the lean path** (PR #22 code) are cached in `out/mask/m1/lean/`; no footage or masks in git.
+- **M1 done: PR #23**, card e88 in Needs review. Side-by-side videos (Eli's clip, AIST, phone) are on a private results page.
+  - **Erase beats costume.** The costume leaves a median 19% (30 clips) / 23% (Eli) of the person visible; erase
+    leaves 0% median.
+  - **Leak bar** (< 1% on ≥ 90% of frames at 67 ms lag, ≤ 15 px):
+    - 30 clips pass at 91–93% with per-bone motion dilation;
+    - Eli's clip fails at 75–77%, partly because SAM's reference took in wall beside him (checked by eye).
+  - **Speed bar fails:** mask + fill is 23.6 ms p95 alone and 34.3 beside the lean path (bar 8). The lean path's
+    p95 goes from 21.4 to 51.9 ms with the mask beside it.
+  - **Fill:** the plate serves 88% of hole pixels at 50 dB; MI-GAN covers the rest at 15 dB, 58 ms (cached).
+  - **Fixed along the way:** box-only SAM prompts sometimes segmented the wall, so the reference is now re-prompted
+    with keypoints (65 frames); MI-GAN's seam (dilated hole).
+- **Waiting on Eli:** M1 review (does he prefer erase in the side-by-side?) and the PR #22 v2 review.
