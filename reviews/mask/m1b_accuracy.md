@@ -84,3 +84,25 @@ Nothing here is on the GPU yet. The gain map is 576 medians a frame and moves to
 - `blender -b skip4D_Chibi_Live.blend --python tools/overlay_render.py -- TAKE OVERLAY OUT REPO 1 chain mid`
 - `tools/mask_m1.py yall`
 - `ERASE_THR=10 LAG=0|2 tools/mask_m1.py fill2`
+
+## Jitter (Eli's follow-up: "Why is it a lot more jittery now?")
+
+**Cause, measured.** Camera-space placement follows each frame's 2D noise, which the old whole-take root blur had
+hidden. The avatar's hips and head shook 2–4× more than in the M1 render, about as much as the student's own 2D.
+Hand jitter was the same as before, so the joint rotations were not the new part.
+
+**Fix:** a causal One-Euro filter (past frames only) on the armature's per-frame position in
+`tools/overlay_render.py`: 1.5 Hz minimum cutoff, beta 0.7. It restarts when the avatar reappears, so nothing
+glides in.
+
+| clip | jitter: M1 / unfiltered / filtered | off the person: M1 / unfiltered / filtered | best-aligned shift on fast moves (unfiltered → filtered) |
+|---|---|---|---|
+| Eli's phone clip | 0.18 / 0.56 / **0.19** | 12.9 / 2.2 / **2.6%** | 0 → 1 frame |
+| aist_WA_adv | 0.42 / 0.75 / **0.37** | 27.7 / 3.2 / **3.1%** | 1 → 1 |
+| phone | 0.17 / 0.50 / **0.17** | 25.1 / 2.9 / **3.3%** | 0 → 0 |
+| dance | 0.20 / 0.41 / **0.18** | 11.2 / 2.6 / **2.7%** | 3 → 3 |
+
+- **Jitter:** the median frame-to-frame acceleration of the avatar's hips and head, % of body length.
+- **Stronger settings** (1.0 / 0.5, 0.6 / 0.3) barely lower jitter further (0.16–0.38) and add more error on the
+  fastest 10% of frames.
+- **Erase numbers are unchanged:** Eli's clip at lag 0 is 0.899 under 1%.
