@@ -65,12 +65,39 @@ def anchor_now(i):
     return (hc + ank) / 2
 
 
+# where the armature has to be each frame for the anchor to land on the person (pose does not depend on it)
+base = arm.location.copy()
+raw = []
 for f in range(1, n + 1):
     sc.frame_set(f)
     i = f - 1
     use_hips = anchor == "hips" or not oj.get("feet_in", [True] * n)[i]
     tgt = Vector(oj["hips"][i]) if use_hips else (Vector(oj["head"][i]) + Vector(oj["ankles"][i])) / 2
-    arm.location = arm.location + (tgt - anchor_now(i))
+    raw.append(arm.location + (tgt - anchor_now(i)))
+    arm.location = raw[-1]
+# causal One-Euro on that position (past frames only): steady when still, follows fast moves; restarts when the
+# avatar reappears (no glide in)
+mc, beta = float(os.environ.get("OVL_MINCUT", "1.5")), float(os.environ.get("OVL_BETA", "0.7"))
+show = oj["show"]
+
+
+def _alpha(cut, fps=30.0):
+    return 1.0 / (1.0 + fps / (2 * math.pi * cut))
+
+
+x = dx = None
+for f in range(1, n + 1):
+    v = raw[f - 1]
+    if mc <= 0:
+        loc = v
+    elif x is None or not show[f - 2] or not show[f - 1]:
+        x, dx, loc = v.copy(), Vector((0, 0, 0)), v
+    else:
+        d = (v - x) * 30.0
+        dx = dx + _alpha(1.0) * (d - dx)
+        x = x + _alpha(mc + beta * dx.length) * (v - x)
+        loc = x
+    arm.location = loc
     arm.keyframe_insert("location", frame=f)
 cam_d = bpy.data.cameras.new("ClipCam")
 cam_d.sensor_fit, cam_d.sensor_width = "HORIZONTAL", 36.0
