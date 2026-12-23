@@ -199,7 +199,7 @@ class Eraser:
        capture or MI-GAN (cached);
     4. the plate learns only from pixels outside the dilated erase region."""
 
-    def __init__(self, H, W, k=5, alpha=0.05, touch=20, thr=float(__import__("os").environ.get("ERASE_THR", "18")), fallback=None):
+    def __init__(self, H, W, k=5, alpha=0.05, touch=20, thr=float(__import__("os").environ.get("ERASE_THR", "10")), fallback=None):
         self.p = Plate(H, W, k=k, alpha=alpha, fallback=fallback)
         self.touch, self.thr = touch, thr
         self.prev_erase = np.zeros((H, W), bool)
