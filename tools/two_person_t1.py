@@ -119,7 +119,7 @@ def per_seq_h4d():
 
 
 def all_seqs():
-    return per_seq_h4d() if DATA == "h4d" else per_seq(labels())
+    return per_seq_h4d() if DATA in ("h4d", "pasted") else per_seq(labels())
 
 
 def per_seq(z):
@@ -176,6 +176,11 @@ def events():
 
 def frames(name):
     import cv2
+    if DATA == "pasted":
+        d = os.path.join(OUT, "frames", name)
+        for k in sorted(os.listdir(d)):
+            yield cv2.imread(os.path.join(d, k))[..., ::-1].copy()
+        return
     if DATA == "h4d":
         sq, cam = name[1:4], name[5:]
         z = np.load(os.path.join(OUT, "labels", name + ".npz"))
