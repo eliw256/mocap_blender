@@ -261,7 +261,7 @@ def run_arm(arm):
     S = all_seqs()
     eng, head = EngineStudent(SE.CKPT), load_head(SE.HEAD)
     yolo = None
-    if arm in ("A_grey", "B"):
+    if ("grey" in arm or arm == "B"):
         _no_lap()
         from ultralytics import YOLO
         yolo = YOLO(os.path.join(REPO, "out", "mask", "models", "yolo11s-seg.pt"))
@@ -332,14 +332,14 @@ def run_arm(arm):
                         t["started"] = True
                     bx = t["ct"].box()
                     if bx is None:                            # today's re-detect: whoever MediaPipe finds
-                        det = gtb if arm == "A_trueid" else box_for(mp_px[f], W, H, None)
+                        det = gtb if "trueid" in arm else box_for(mp_px[f], W, H, None)
                         bx = t["ct"].detected(det)
                         if bx is None:
                             bx = t["last"]
                     if bx is None:
                         continue
                 img = fr
-                if arm == "A_grey" and yres is not None and yres.masks is not None:
+                if "grey" in arm and yres is not None and yres.masks is not None:
                     mk = yres.masks.data.cpu().numpy() > 0.5
                     if len(mk) > 1:
                         prev = t["uv"][f - 1] if f > 0 and np.isfinite(t["uv"][f - 1, 0, 0]) else None
@@ -565,4 +565,4 @@ if __name__ == "__main__":
     elif cmd == "run":
         run_arm(sys.argv[2])
     elif cmd == "score":
-        score(sys.argv[2:] or ["A", "A_trueid", "A_truepose", "A_grey", "B"])
+        score(sys.argv[2:] or ["A", "A_trueid", "A_truepose", "A_grey", "A_trueid_grey", "B"])
