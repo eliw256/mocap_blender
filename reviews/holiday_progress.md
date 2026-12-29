@@ -192,3 +192,18 @@ updated after each chunk of work. It is also the working session's memory across
     - error to the person 2.6–3.3% (old 11–28%);
     - ≤ 1 frame extra lag on fast moves.
   - **Delivered:** the page has the new videos; added to PR #24.
+
+### Dec 28: card T1, what breaks with two people (Eli: "Yes, send both" = T1 + the Harmony4D ballroom download)
+- **PR #25** (on #24, with #19 merged in), card e90, private page with the worst crossings.
+- **Data:**
+  - BEDLAM held-out bigOffice: 201/250 sequences overlap, 405 events.
+  - 24 pasted AIST crossings, true masks by construction.
+  - Harmony4D ballroom: one approved zip, checksum OK, no masks, 4 cameras, PnP camera poses, research-only.
+- **Results:**
+  - **Identity breaks first:** today's single-pose MediaPipe re-detect gives every tracker the same person. True
+    identity removes 370/381 identity failures.
+  - **Erase both people with one shared mask:** 90/95% of frames under 1% visible.
+  - **Residual is pose on the wrong body while overlapped:** 18/33/58% of events. The grey crop hurts.
+  - **BoT-SORT** is already at 59/25 on BEDLAM.
+- **Incident:** Ultralytics auto-installed `lap`. It was uninstalled, those results discarded, and the run redone
+  with SciPy. Disclosed in the PR.
