@@ -109,21 +109,29 @@ class StudentClient:
 
     def push(self, rgb, pose_px):
         """rgb (H, W, 3) uint8, pose_px (33, 5) MediaPipe frame pixels -> (rel (75, 3) or None, box)."""
-        t0 = time.perf_counter()
         H, W = rgb.shape[:2]
         self.last_box = box_for(pose_px, W, H, self.last_box or (np.array([W / 2, H / 2]), float(min(W, H))))
-        c, side = self.last_box
+        rel, _uv = self.push_box(rgb, *self.last_box)
+        return rel, self.last_box
+
+    def push_box(self, rgb, c, side):
+        """Crop at (c, side) -> (rel (75, 3) or None while the lookahead fills, uv (75, 2): the student's own 2D for
+        this frame in image px). The lean path's tracker gives the box (mocap.distill.crop_track)."""
+        t0 = time.perf_counter()
+        H, W = rgb.shape[:2]
         crop = crop_square(np.ascontiguousarray(rgb), c, side)
         box = np.array([c[0] / W, c[1] / H, side / max(W, H)], np.float32)
         t1 = time.perf_counter()
         self.p.stdin.write(b"F" + box.tobytes() + crop.tobytes())
         flag = self._read(1)
-        rest = self._read(N_KP * 3 * 4 + 8)
+        rest = self._read(N_KP * 5 * 4 + 8)
         t2 = time.perf_counter()
         rel = np.frombuffer(rest[:N_KP * 12], np.float32).reshape(N_KP, 3)
-        gpu_ms, head_ms = struct.unpack("<ff", rest[N_KP * 12:])
+        s2 = np.frombuffer(rest[N_KP * 12:N_KP * 20], np.float32).reshape(N_KP, 2)
+        gpu_ms, head_ms = struct.unpack("<ff", rest[N_KP * 20:])
         self.ms = {"crop": (t1 - t0) * 1e3, "student": gpu_ms, "head": head_ms, "student_rt": (t2 - t1) * 1e3}
-        return (rel.copy() if flag == b"\x01" else None), self.last_box
+        uv = np.asarray(c, np.float32)[None] + s2 * (side / 2)
+        return (rel.copy() if flag == b"\x01" else None), uv
 
     def close(self):
         try:
@@ -188,6 +196,7 @@ class Stream:
         dbox = bx - self.buf[-1]["box"] if self.buf else torch.zeros_like(bx)
         self.buf.append({"s3": s3, "s2": s2, "tok": tok, "cls": cls, "box": bx, "bx": torch.cat([bx, dbox])})
         torch.cuda.synchronize()
+        self.last_s2 = s2.cpu().numpy()
         t1 = time.perf_counter()
         if self.head is None:
             return s3.cpu().numpy(), (t1 - t0) * 1e3, 0.0
@@ -427,7 +436,7 @@ def serve(ckpt, head_ckpt=None):
         rel, gms, hms = st.push(crop, box)
         flag = b"\x00" if rel is None else b"\x01"
         rel = np.zeros((N_KP, 3), np.float32) if rel is None else rel.astype(np.float32)
-        out.write(flag + rel.tobytes() + struct.pack("<ff", gms, hms))
+        out.write(flag + rel.tobytes() + st.last_s2.astype(np.float32).tobytes() + struct.pack("<ff", gms, hms))
 
 
 def bench(ckpt, head_ckpt, n=200):

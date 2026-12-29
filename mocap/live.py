@@ -224,8 +224,9 @@ class Capture(threading.Thread):
 # ------------------------------------------------------------------ processing
 class Live:
     def __init__(self, cap, fps, run_dir, window, hands="holistic", parallel=True, pose_model="full", solver="incremental",
-                 pipeline=True, student=None):
+                 pipeline=True, student=None, lean=False, face="off"):
         self.student = student         # a mocap.distill.live_student.StudentClient: body + hands from the student
+        self.lean, self.face_mode = lean, face   # lean: no FrameTracker / solver (S1); face: off | mediapipe
         self.cap, self.fps, self.run_dir, self.hands, self.parallel = cap, fps, run_dir, hands, parallel
         self.pose_model, self.pipeline, self.solver_kind = pose_model, pipeline, solver
         self.window = window
@@ -271,7 +272,10 @@ class Live:
         tracker = FrameTracker(W, H, gpu=False, timing=True, hands="none" if self.student else self.hands,
                                parallel=self.parallel, pose_model=self.pose_model, rtm=self.student is None)
         try:
-            self._process(tracker, W, H)
+            if self.lean and self.student is not None:
+                self._lean(tracker, W, H)
+            else:
+                self._process(tracker, W, H)
         finally:
             tracker.close()                          # MediaPipe landmarkers + the tracker thread pool
 
@@ -479,6 +483,187 @@ class Live:
                              "joint_conf": np.round(fr["joint_conf"].astype(float), 2).tolist()}
         return rec
 
+    # ------------------------------------------------------------------ lean path (S1)
+    def _lean(self, tracker, W, H):
+        """--body student --lean: no per-frame MediaPipe, no solver. Per frame, on the newest frame:
+          box   from the student's own 2D (mocap.distill.crop_track); MediaPipe pose only to (re)detect: in the
+                background while a box exists (this frame uses the tracked box, the detection lands next frame),
+                in line at the start and after a loss
+          body  student + temporal head (sidecar, TensorRT), placement (mocap.placement: root, contacts, floor)
+          head  rotation from the student's face points (solve.solve_head on its body); --face mediapipe adds
+                MediaPipe's face on a head crop (blendshapes, and its matrix for the head), in parallel
+        The frame dict has the take's keys, so /window.npz and Blender are unchanged."""
+        import concurrent.futures as cf
+        from . import solve as S
+        from .distill.crop_track import CropTracker
+        from .distill.live_student import box_for, student_pose
+        from .placement import Placement
+        from .track import ARKIT
+        fps = self.fps
+        st = self.student
+        pool = cf.ThreadPoolExecutor(2, thread_name_prefix="lean")
+        quiet = lambda *a, **k: None
+        mpimg = lambda f: tracker.mp.Image(image_format=tracker.FMT, data=np.ascontiguousarray(f))
+
+        def detect(frame, t_ms):
+            px, _w = tracker._pose(mpimg(frame), t_ms)
+            if px is None:
+                return None
+            return box_for(px, W, H, None)
+
+        def fresh():
+            st.reset()
+            return CropTracker(W, H, fps), Placement(W, H, fps), collections.deque(maxlen=max(8, int(fps)))
+        ct, pl, body_hist = fresh()
+        det, hq_prev, uv_prev = None, None, None
+        last_seq, dropped, last_ms, last_epoch, processed, rate, prev_done = 0, 0, 0, 0, 0, None, None
+        self._t_start = time.time()
+        n51 = len(ARKIT)
+        while not self.stopping.is_set():
+            with self.cap.lock:
+                item = self.cap.latest
+            if item is None or item[0] == last_seq:
+                if self.cap.done:
+                    if self.cap.error:
+                        raise RuntimeError(self.cap.error)
+                    self._set({**self.latest, "status": "source ended"})
+                    return
+                time.sleep(0.002)
+                continue
+            seq, t_cap, frame, vpos, epoch = item
+            if epoch != last_epoch:                          # seek or loop: a new track
+                ct, pl, body_hist = fresh()
+                det, hq_prev, uv_prev = None, None, None
+                with self.lock:
+                    self.take_frames.clear()
+                last_epoch = epoch
+            dropped += max(0, seq - last_seq - 1) if last_seq else 0
+            last_seq = seq
+            t0 = time.perf_counter()
+            t_ms = max(last_ms + 1, int((t_cap - self._t_start) * 1000) + 1)
+            last_ms = t_ms
+            ms = {}
+            # ---- the box
+            if det is not None and det.done():               # a background detection landed
+                ct.detected(det.result())
+                det = None
+            want = ct.want
+            if want is None:
+                bx = ct.box()
+            elif ct.cur is None or want in ("start", "lost"):
+                ct.box()
+                t1 = time.perf_counter()
+                bx = ct.detected(detect(frame, t_ms))
+                ms["detect"] = (time.perf_counter() - t1) * 1e3
+            else:                                            # keep tracking; detect in the background
+                if det is None:
+                    ct.box()
+                    det = pool.submit(detect, frame.copy(), t_ms)
+                else:
+                    ct.frames += 1
+                bx = ct.cur
+            person = bx is not None
+            rec_solved, joints = None, None
+            if person:
+                c, side = bx
+                face_f = None
+                if self.face_mode == "mediapipe" and uv_prev is not None:
+                    hint = np.c_[uv_prev[:33], np.zeros(33), np.ones((33, 2))].astype(np.float32)
+                    face_f = pool.submit(tracker._face, frame, hint, t_ms)
+                rel, uv = st.push_box(frame, c, side)
+                ms.update({("student_" + k if not k.startswith("student") else k): v for k, v in st.ms.items()})
+                ct.update(uv, bx)
+                uv_prev = uv
+                face = (None, None, None)
+                if face_f is not None:
+                    t1 = time.perf_counter()
+                    face = face_f.result() or (None, None, None)
+                    ms["face_wait"] = (time.perf_counter() - t1) * 1e3
+                if rel is not None:
+                    t1 = time.perf_counter()
+                    plo = pl.step(rel, uv)
+                    jt, hq, hs = student_pose(rel[None], plo["pitch_deg"])
+                    hq = hq[0]
+                    if hq_prev is not None:
+                        flip = np.sum(hq * hq_prev, -1) < 0
+                        hq[flip] *= -1
+                    hq_prev = hq
+                    joints = jt[0]
+                    body_hist.append(joints.astype(np.float64))
+                    fm = np.full((len(body_hist), 4, 4), np.nan)
+                    if face[2] is not None:                  # MediaPipe's face matrix, levelled like the solver's
+                        th = np.radians(plo["pitch_deg"])
+                        cg, sg = np.cos(-th), np.sin(-th)
+                        Rg = np.array([[1, 0, 0], [0, cg, sg], [0, -sg, cg]])
+                        m = np.asarray(face[2], np.float64).copy()
+                        m[:3, :3] = Rg @ m[:3, :3]
+                        fm[-1] = m
+                    head_q, head_conf = S.solve_head({"face_mat": fm}, np.array(body_hist), fps, quiet)
+                    f32 = lambda a: np.asarray(a, np.float32)
+                    fr = {"joints": f32(joints), "joint_conf": np.ones(33, np.float32), "hand_quat": f32(hq),
+                          "hand_shape": f32(hs[0]), "hand_conf": np.ones(2, np.float32), "head_quat": f32(head_q[-1]),
+                          "head_conf": f32(head_conf[-1]),
+                          "face": f32(face[1]) if face[1] is not None else np.zeros(n51, np.float32),
+                          "face_conf": np.float32(1.0 if face[1] is not None else 0.0),
+                          "gaze": np.zeros(2, np.float32), "visemes": np.zeros(15, np.float32),
+                          "root": plo["root"], "airborne": plo["airborne"], "contacts": plo["contacts"],
+                          "leg_conf": plo["leg_conf"], "vert": plo["vert"], "contact_w": np.zeros((2, 8), np.float32)}
+                    ms["place_head"] = (time.perf_counter() - t1) * 1e3
+                    leg = np.median([np.linalg.norm(b[S.L_HIP] - b[S.L_KNEE]) + np.linalg.norm(b[S.L_KNEE] - b[S.L_ANK])
+                                     for b in body_hist])
+                    with self.lock:
+                        self.take_frames.append(fr)
+                        self.take_static = {"face_names": np.array(ARKIT), "viseme_names": np.array(S.VISEMES),
+                                            "contact_names": np.array(S.CONTACT_ANCHORS),
+                                            "camera_pitch_deg": float(plo["pitch_deg"]), "human_leg_len": float(leg)}
+                        self.take_seq = seq
+                    rec_solved = {"joints": np.round(joints.astype(float), 3).tolist(),
+                                  "root": np.round(plo["root"].astype(float), 3).tolist(),
+                                  "head_quat": np.round(head_q[-1].astype(float), 3).tolist(),
+                                  "contacts": np.round(plo["contacts"].astype(float), 2).tolist(),
+                                  "joint_conf": [1.0] * 33, "cam_t": np.round(plo["cam_t"].astype(float), 3).tolist()}
+            ms["total"] = (time.perf_counter() - t0) * 1e3
+            t_done = time.time()
+            processed += 1
+            if prev_done is not None:
+                inst = 1.0 / max(t_done - prev_done, 1e-6)
+                rate = inst if rate is None else 0.8 * rate + 0.2 * inst
+            prev_done = t_done
+            rec = {"status": "running", "frame": seq, "processed": processed, "dropped": dropped,
+                   "t": round(t_cap - self._t_start, 3), "latency_ms": round((t_done - t_cap) * 1e3, 1),
+                   "fps": round(rate, 2) if rate else None, "target_fps": self.fps,
+                   "ms": {k: round(v, 1) for k, v in ms.items()}, "person": person, "size": [W, H],
+                   "pose_2d": np.round(np.c_[uv_prev[:33], np.ones(33)], 1).tolist() if (person and uv_prev is not None) else None,
+                   "hands_seen": [person, person], "face_seen": bool(self.face_mode == "mediapipe" and person),
+                   "solved": rec_solved, "video_t": None if vpos is None else round(vpos, 2),
+                   "crop": {"want": ct.want, **ct.stats()}}
+            jpg = self._overlay_lean(frame, uv_prev if person else None, bx)
+            with self.lock:
+                self.latest, self.jpg = rec, jpg
+                self.history.append({k: rec[k] for k in ("frame", "t", "latency_ms", "ms", "fps", "dropped", "person")})
+            self.latencies.append(rec["latency_ms"])
+            self.processed, self.dropped, self.t_last = processed, dropped, t_done
+            if self.t_first is None:
+                self.t_first = t_cap
+            self.log.write(json.dumps(rec) + "\n")
+            self.log.flush()
+        pool.shutdown(wait=False)
+
+    def _overlay_lean(self, rgb, uv, bx):
+        img = np.ascontiguousarray(rgb[..., ::-1])
+        if uv is not None:
+            for a, b in BONES:
+                cv2.line(img, tuple(int(v) for v in uv[a]), tuple(int(v) for v in uv[b]), (80, 220, 255), 2, cv2.LINE_AA)
+            for side, col in ((0, (90, 200, 90)), (1, (220, 120, 80))):
+                for p in uv[33 + 21 * side:54 + 21 * side]:
+                    cv2.circle(img, (int(p[0]), int(p[1])), 2, col, -1, cv2.LINE_AA)
+        if bx is not None:
+            c, s_ = bx
+            cv2.rectangle(img, (int(c[0] - s_ / 2), int(c[1] - s_ / 2)), (int(c[0] + s_ / 2), int(c[1] + s_ / 2)),
+                          (200, 200, 200), 1)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        return buf.tobytes() if ok else None
+
     def _overlay(self, rgb, res, rec):
         img = np.ascontiguousarray(rgb[..., ::-1])
         px = res["pose_px"]
@@ -596,7 +781,8 @@ class Session:
                   open(os.path.join(self.run_dir, "config.json"), "w"), indent=1)
         self.cap = Capture(cfg["camera"], cfg["video"], cfg["fps"], cfg["max_side"], cfg["loop"], seq0)
         self.live = Live(self.cap, cfg["fps"], self.run_dir, cfg["window"], cfg["hands"], not cfg["sequential"],
-                         cfg["pose_model"], cfg["solver"], cfg["pipeline"], student)
+                         cfg["pose_model"], cfg["solver"], cfg["pipeline"], student, cfg.get("lean", False),
+                         cfg.get("face", "off"))
         self.thread = threading.Thread(target=self.live.run, daemon=True, name="live")
 
     def start(self):
@@ -754,6 +940,10 @@ class Manager:
         if cfg["solver"] not in SOLVERS:
             raise ApiError(f"solver must be one of {', '.join(SOLVERS)}")
         cfg["body"] = g("body", d["body"])
+        cfg["lean"] = flag(g("lean", d.get("lean", False)))
+        cfg["face"] = g("face", d.get("face", "off"))
+        if cfg["face"] not in ("off", "mediapipe"):
+            raise ApiError("face must be off or mediapipe")
         if cfg["body"] not in BODIES:
             raise ApiError(f"body must be one of {', '.join(BODIES)}")
         if cfg["body"] == "student" and cfg["solver"] != "incremental":
@@ -994,6 +1184,10 @@ def main():
                     help="run the trackers one after another (as offline) instead of on threads")
     ap.add_argument("--no-pipeline", action="store_true",
                     help="track and solve one frame at a time (no overlap between frames)")
+    ap.add_argument("--lean", action="store_true",
+                    help="with --body student: no per-frame MediaPipe and no solver; the student tracks its own crop, "
+                         "mocap.placement gives root and contacts (S1)")
+    ap.add_argument("--face", default="off", choices=["off", "mediapipe"], help="lean path: MediaPipe face (blendshapes)")
     ap.add_argument("--body", default="pipeline", choices=list(BODIES),
                     help="student: body joints and hands from the distilled student + causal temporal head "
                          "(mocap.distill.live_student, a .venv-trt sidecar); root, head, face from the pipeline")
@@ -1008,7 +1202,8 @@ def main():
     limit_malloc_arenas()
     defaults = {"fps": a.fps, "max_side": a.max_side, "window": a.window, "hands": a.hands,
                 "pose_model": a.pose_model, "loop": a.loop, "sequential": a.sequential, "pipeline": not a.no_pipeline,
-                "solver": a.solver, "body": a.body, "student": a.student, "student_head": a.student_head}
+                "solver": a.solver, "body": a.body, "student": a.student, "student_head": a.student_head,
+                "lean": a.lean, "face": a.face}
     os.makedirs(LIVE_DIR, exist_ok=True)
     cameras = probe_cameras()
     print(f"[live] cameras that open: {cameras or 'none'}", flush=True)

@@ -1,0 +1,178 @@
+{
+ "args": {
+  "clips": [
+   "dance",
+   "phone",
+   "winner",
+   "excited",
+   "aist2_WA_sBM_c01",
+   "aist_JS_adv"
+  ],
+  "mode": "lean",
+  "face": "off",
+  "fps": 30.0,
+  "port": 8795,
+  "warm": 8.0,
+  "secs": 15.0,
+  "name": null
+ },
+ "summary": {
+  "latency_p50": 19.2,
+  "latency_p95": 21.8,
+  "latency_p95_worst": 23.2,
+  "fps_median": 30.07,
+  "clips": 6
+ },
+ "per_clip": {
+  "dance": {
+   "frames": 450,
+   "latency_p50": 19.6,
+   "latency_p95": 22.6,
+   "fps_median": 30.08,
+   "dropped_frac": 0.018,
+   "ms_median": {
+    "detect": 28.4,
+    "place_head": 2.5,
+    "student": 9.5,
+    "student_crop": 0.4,
+    "student_head": 4.5,
+    "student_rt": 14.6,
+    "total": 18.4
+   },
+   "ms_p95": {
+    "detect": 28.4,
+    "place_head": 2.9,
+    "student": 10.5,
+    "student_crop": 1.0,
+    "student_head": 5.0,
+    "student_rt": 16.1,
+    "total": 20.3
+   }
+  },
+  "phone": {
+   "frames": 450,
+   "latency_p50": 19.6,
+   "latency_p95": 23.2,
+   "fps_median": 30.12,
+   "dropped_frac": 0.028,
+   "ms_median": {
+    "detect": 20.7,
+    "place_head": 2.6,
+    "student": 9.6,
+    "student_crop": 0.4,
+    "student_head": 3.8,
+    "student_rt": 14.5,
+    "total": 18.4
+   },
+   "ms_p95": {
+    "detect": 20.7,
+    "place_head": 3.1,
+    "student": 10.7,
+    "student_crop": 1.5,
+    "student_head": 5.1,
+    "student_rt": 17.4,
+    "total": 21.4
+   }
+  },
+  "winner": {
+   "frames": 450,
+   "latency_p50": 19.2,
+   "latency_p95": 22.0,
+   "fps_median": 30.05,
+   "dropped_frac": 0.039,
+   "ms_median": {
+    "detect": 27.6,
+    "place_head": 2.5,
+    "student": 9.3,
+    "student_crop": 0.4,
+    "student_head": 4.4,
+    "student_rt": 14.4,
+    "total": 18.3
+   },
+   "ms_p95": {
+    "detect": 30.1,
+    "place_head": 2.8,
+    "student": 10.3,
+    "student_crop": 1.3,
+    "student_head": 5.0,
+    "student_rt": 16.1,
+    "total": 20.2
+   }
+  },
+  "excited": {
+   "frames": 450,
+   "latency_p50": 19.2,
+   "latency_p95": 21.5,
+   "fps_median": 30.07,
+   "dropped_frac": 0.02,
+   "ms_median": {
+    "detect": 32.4,
+    "place_head": 2.6,
+    "student": 9.4,
+    "student_crop": 0.4,
+    "student_head": 4.4,
+    "student_rt": 14.3,
+    "total": 18.2
+   },
+   "ms_p95": {
+    "detect": 32.4,
+    "place_head": 3.0,
+    "student": 10.5,
+    "student_crop": 1.1,
+    "student_head": 4.9,
+    "student_rt": 15.9,
+    "total": 20.1
+   }
+  },
+  "aist2_WA_sBM_c01": {
+   "frames": 450,
+   "latency_p50": 19.2,
+   "latency_p95": 21.5,
+   "fps_median": 30.06,
+   "dropped_frac": 0.034,
+   "ms_median": {
+    "detect": 25.2,
+    "place_head": 2.5,
+    "student": 9.2,
+    "student_crop": 0.3,
+    "student_head": 4.5,
+    "student_rt": 14.5,
+    "total": 18.2
+   },
+   "ms_p95": {
+    "detect": 25.7,
+    "place_head": 2.8,
+    "student": 9.8,
+    "student_crop": 1.1,
+    "student_head": 4.9,
+    "student_rt": 15.9,
+    "total": 19.8
+   }
+  },
+  "aist_JS_adv": {
+   "frames": 450,
+   "latency_p50": 19.0,
+   "latency_p95": 21.4,
+   "fps_median": 30.07,
+   "dropped_frac": 0.024,
+   "ms_median": {
+    "detect": 38.2,
+    "place_head": 2.5,
+    "student": 9.8,
+    "student_crop": 0.3,
+    "student_head": 3.6,
+    "student_rt": 14.4,
+    "total": 18.0
+   },
+   "ms_p95": {
+    "detect": 38.2,
+    "place_head": 2.9,
+    "student": 10.5,
+    "student_crop": 0.7,
+    "student_head": 4.8,
+    "student_rt": 15.9,
+    "total": 19.8
+   }
+  }
+ }
+}
