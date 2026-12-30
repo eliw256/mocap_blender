@@ -35,9 +35,28 @@ def one(clip, eng, head):
     uv = np.full((n, 75, 2), np.nan, np.float32)
     box = np.full((n, 3), np.nan, np.float32)
     toks = [None] * n
+    use_matcher = os.environ.get("USE_MATCHER") == "1"          # T3: mocap.multi.Matcher instead of track ids
+    if use_matcher:
+        from mocap.multi import Matcher
+        mt = Matcher(fps)
     for fi, fr in read_frames(info, 1280, 0, n):
         r = pt.step(fr)
         person = np.flatnonzero((r["cls"] == 0) & (r["ids"] >= 0))
+        if use_matcher:
+            pb, pid = r["xyxy"][person], r["ids"][person]
+            if not mt.av and len(person):                      # the largest person on the first frame
+                k = int(np.argmax((pb[:, 2] - pb[:, 0]) * (pb[:, 3] - pb[:, 1])))
+                mt.add(0, pb[k], int(pid[k]), fr)
+            got = mt.step(fr, pb, pid) if len(person) else mt.step(fr, np.zeros((0, 4)), np.zeros(0, int))
+            if 0 not in got:
+                continue
+            bb = pb[got[0]]
+            c, side = np.array([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2]), float(max(bb[2] - bb[0], bb[3] - bb[1])) * 1.2
+            a3, a2, t_, _ = eng.run_crops([crop_square(np.ascontiguousarray(fr), c, side)])
+            s3[fi], s2[fi], toks[fi] = a3[0], a2[0], t_[0]
+            uv[fi] = c[None] + a2[0] * side / 2
+            box[fi] = (c[0] / W, c[1] / H, side / max(W, H))
+            continue
         if tid is None and len(person):
             areas = [(r["xyxy"][i, 2] - r["xyxy"][i, 0]) * (r["xyxy"][i, 3] - r["xyxy"][i, 1]) for i in person]
             tid = int(r["ids"][person[int(np.argmax(areas))]])
