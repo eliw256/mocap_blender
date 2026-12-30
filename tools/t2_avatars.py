@@ -123,6 +123,8 @@ def video(name):
             renders[arm][b] = (rd, alpha, depth)
     vd = os.path.join(od, "frames")
     os.makedirs(vd, exist_ok=True)
+    from mocap.mask.plate import MiGAN
+    mig = MiGAN()                                              # never-seen background (someone who stands still)
     ers = {"A": Eraser(T.H, T.W), "T2": Eraser(T.H, T.W)}
     zA = np.load(os.path.join(T.OUT, "arms", "A", name + ".npz"))
     for f, fr in enumerate(T.frames(name)):
@@ -147,7 +149,7 @@ def video(name):
                         hands.append(u[15:23])
                 pm = shared_mask(res, hands, (T.H, T.W))
                 order = [bodies[i] for i in draw_order([renders[arm][b][2][f] for b in bodies])]
-            out, _, _ = ers[arm].step(fr, SG.dilate(pm.astype(np.uint8) * 255, 10) > 0, None, inpaint=None)
+            out, _, _ = ers[arm].step(fr, SG.dilate(pm.astype(np.uint8) * 255, 10) > 0, None, inpaint=mig)
             img = out.astype(np.float32)
             for k, b in enumerate(order):
                 rd, alpha, _ = renders[arm][b]
