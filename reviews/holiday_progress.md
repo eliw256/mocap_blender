@@ -231,3 +231,14 @@ updated after each chunk of work. It is also the working session's memory across
   - BoT-SORT drops tracks after 1 s, so re-attach is needed.
   - Looser re-attach rules grabbed partners or spectators on the ballroom.
 - **Incident:** one command was blocked by the rm safety check and redone without the removal.
+
+### Dec 30: card T3, identity swaps after T2 (Eli: "Identity swaps. Let's tackle those")
+- **PR #27** (on #26), card e92, private page with T2-vs-T3 videos (where it helps and where it hurts).
+- **Harness fix:** BoT-SORT state leaked between clips. With a per-sequence reset, T2's BEDLAM identity failures
+  fall from 26 to 19.
+- **Failure split:** 87% of the remaining failing tracks are tracker-caused, so the matcher was built: position plus
+  session colour, a re-check at separation, bystanders never taken.
+- **Results:** pasted 3 → 1, ballroom even (pose and order better), BEDLAM 19 → 26 (worse). The bar of 0
+  tracker-caused failures is not met. I stopped tuning after v2.
+- **One-person guard passes.**
+- **Next:** tune on a held-out half, a hidden state during overlap, and the matcher only at separation and re-entry.
