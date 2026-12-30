@@ -136,11 +136,21 @@ def draw_order(depths):
     return list(np.argsort(-np.nan_to_num(d, nan=-1e9)))
 
 
+def _ovl(A, B, frac=0.10):
+    iw = max(0, min(A[2], B[2]) - max(A[0], B[0]))
+    ih = max(0, min(A[3], B[3]) - max(A[1], B[1]))
+    sm = min((A[2] - A[0]) * (A[3] - A[1]), (B[2] - B[0]) * (B[3] - B[1]))
+    return sm > 0 and iw * ih >= frac * sm
+
+
 def reattach(lost, free, last_box, boxes):
     """A person who leaves for longer than BoT-SORT's buffer (1 s) comes back with a new track id. If exactly one
     avatar is waiting for its track and unclaimed person tracks exist, give it the one nearest its last box; with two
     or more waiting it is ambiguous, so they wait (a real matcher's job). lost: avatar keys whose track is missing;
-    free: {track id: (x0, y0, x1, y1)} unclaimed; last_box: {avatar: (cx, cy)} -> {avatar: new id} (at most one)."""
+    free: {track id: (x0, y0, x1, y1)} unclaimed; last_box: {avatar: (cx, cy)}; boxes: the other avatars' current
+    boxes (x0, y0, x1, y1): a free track overlapping one of them is not taken -> {avatar: new id} (at most one)."""
+    if boxes:                       # a track overlapping another avatar's person may be that person: ambiguous
+        free = {k: v for k, v in free.items() if not any(_ovl(v, o) for o in boxes)}
     if len(lost) != 1 or not free:
         return {}
     a = lost[0]

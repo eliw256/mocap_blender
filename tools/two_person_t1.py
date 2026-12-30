@@ -325,7 +325,9 @@ def run_arm(arm):
                         lost = [o for o in bodies if T[o]["tid"] is not None and T[o]["tid"] not in set(ids.tolist())]
                         free = {int(k): bb for k, bb in zip(ids, xyxy) if k not in claimed}
                         lb = {o: T[o]["last"][0] for o in lost if T[o]["last"] is not None}
-                        new = reattach(lost, free, lb, None)
+                        cur = [xyxy[np.flatnonzero(ids == T[o]["tid"])[0]] for o in bodies
+                               if o != b and T[o]["tid"] is not None and (ids == T[o]["tid"]).any()]
+                        new = reattach(lost, free, lb, cur)
                         if b in new:
                             t["tid"] = new[b]
                             hit = np.flatnonzero(ids == t["tid"])
