@@ -261,7 +261,7 @@ def run_arm(arm):
     S = all_seqs()
     eng, head = EngineStudent(SE.CKPT), load_head(SE.HEAD)
     yolo = None
-    if ("grey" in arm or arm == "B"):
+    if ("grey" in arm or arm in ("B", "T2", "T2r")):
         _no_lap()
         from ultralytics import YOLO
         yolo = YOLO(os.path.join(REPO, "out", "mask", "models", "yolo11s-seg.pt"))
@@ -287,8 +287,8 @@ def run_arm(arm):
             t0 = time.perf_counter()
             yres = None
             if yolo is not None:
-                if arm == "B":
-                    yres = yolo.track(np.ascontiguousarray(fr[..., ::-1]), persist=True, tracker="botsort.yaml",
+                if arm in ("B", "T2", "T2r"):
+                    yres = yolo.track(np.ascontiguousarray(fr[..., ::-1]), persist=True, tracker=(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mocap", "botsort_reid.yaml") if arm == "T2r" else "botsort.yaml"),
                                       classes=[0], conf=0.25, verbose=False, retina_masks=False)[0]
                 else:
                     yres = yolo(np.ascontiguousarray(fr[..., ::-1]), classes=[0], conf=0.25, verbose=False,
@@ -297,7 +297,7 @@ def run_arm(arm):
             for b in bodies:
                 t = T[b]
                 gtb = box_from_gt(info["kp2d"][b][f])
-                if arm == "B":
+                if arm in ("B", "T2", "T2r"):
                     if yres is None or yres.boxes.id is None:
                         continue
                     ids = yres.boxes.id.cpu().numpy().astype(int)
@@ -371,13 +371,40 @@ def run_arm(arm):
                     else:
                         uv = np.asarray(c)[None] + a2[k] * side / 2
                         s3, s2 = a3[k], a2[k]
-                    if b in T and arm != "B":
+                    if b in T and arm not in ("B", "T2"):
                         t["ct"].update(uv, bx)
                     t["uv"][f], t["s3"][f], t["s2"][f] = uv, s3, s2
                     t["box"][f] = (c[0] / W, c[1] / H, side / max(W, H))
                     toks[b][f] = tok[k]
             ms["frame"].append((time.perf_counter() - t0) * 1e3)
         res = {}
+        rels = {}
+        for b in bodies:
+            t = T[b]
+            ok = np.isfinite(t["s3"][:, 0, 0])
+            rel = np.full((n, 75, 3), np.nan, np.float32)
+            if ok.sum() >= 2:
+                idx = np.flatnonzero(ok)
+                if arm == "A_truepose":
+                    rel[idx] = t["s3"][idx]
+                else:
+                    tk = np.stack([toks[b][i] for i in idx])
+                    rel[idx] = apply_track(head[0], t["s3"][idx], t["s2"][idx], t["box"][idx], **I.head_inputs(head, tk, None))
+            rels[b] = rel
+        if arm in ("T2", "T2r"):
+            from mocap.multi import share_tilt
+            pls = {b: Placement(W, H, FPS, K=info["K"]) for b in bodies}
+            share_tilt(list(pls.values()))
+            cams = {b: np.full((n, 3), np.nan, np.float32) for b in bodies}
+            for f in range(n):
+                for b in bodies:
+                    if np.isfinite(rels[b][f, 0, 0]):
+                        cams[b][f] = pls[b].step(rels[b][f], T[b]["uv"][f])["cam_t"]
+            for b in bodies:
+                res[f"uv_{b}"], res[f"rel_{b}"], res[f"cam_{b}"], res[f"box_{b}"] = T[b]["uv"], rels[b], cams[b], T[b]["box"]
+            np.savez_compressed(p_out, bodies=np.array(bodies), **res)
+            print(arm, name, n, "frames", flush=True)
+            continue
         for b in bodies:
             t = T[b]
             ok = np.isfinite(t["s3"][:, 0, 0])
@@ -404,6 +431,64 @@ def run_arm(arm):
 
 def _inimg(p):
     return np.isfinite(p[..., 0]) & (p[..., 0] >= 0) & (p[..., 0] < W) & (p[..., 1] >= 0) & (p[..., 1] < H)
+
+
+def _extra_measures(arm, d, rows, by_name):
+    """T2 bars: right person on non-overlap frames; pose on the wrong body as a share of frames (own person at least
+    half in view); avatar shown while its person is out of frame (T2: with the hidden-person carry)."""
+    from mocap.multi import HiddenCarry
+    nov_ok = nov_n = wb_bad = wb_n = shown_out = 0
+    for name in sorted({r["name"] for r in rows}):
+        z = dict(np.load(os.path.join(d, name + ".npz")))
+        info = by_name[name]
+        bodies, n, gt2 = sorted(info["kp2d"]), info["frames"], info["kp2d"]
+        boxes = {b: [gt_box(gt2[b][f]) for f in range(n)] for b in bodies}
+        for b in bodies:
+            u = z.get(f"uv_{b}")
+            cam = z.get(f"cam_{b}")
+            if u is None:
+                continue
+            carry = HiddenCarry(FPS) if arm in ("T2", "T2r") else None
+            last_box = None
+            for f in range(n):
+                has = np.isfinite(u[f, 0, 0])
+                own = boxes[b][f]
+                in_view = own is not None
+                ovl = any(overlap(own, boxes[o][f]) for o in bodies if o != b) if in_view else False
+                if has:
+                    dist = {}
+                    for o in bodies:
+                        g = gt2[o][f, :33]
+                        m = _inimg(g) & np.isfinite(u[f, :33, 0])
+                        if m.sum() >= MIN_JOINTS:
+                            dist[o] = float(np.mean(np.linalg.norm(u[f, :33][m] - g[m], axis=1)))
+                    if in_view and not ovl and dist:
+                        nov_n += 1
+                        nov_ok += int(min(dist, key=dist.get) == b and b in dist)
+                    if _inimg(gt2[b][f, :33]).sum() >= 17 and b in dist:
+                        wb_n += 1
+                        wb_bad += int(any(dist[o] < dist[b] for o in dist if o != b))
+                # shown while out of frame
+                if carry is not None:
+                    tb = z[f"box_{b}"][f]
+                    if np.isfinite(tb[0]):
+                        last_box = tb
+                    behind = False
+                    if not has and last_box is not None:
+                        cx, cy, sd = last_box[0] * W, last_box[1] * H, last_box[2] * max(W, H)
+                        inside = cx - sd / 2 > 0 and cx + sd / 2 < W and cy - sd / 2 > 0 and cy + sd / 2 < H
+                        others = [z[f"box_{o}"][f - 1] for o in bodies if o != b and f > 0 and np.isfinite(z[f"box_{o}"][f - 1][0])]
+                        near = any(abs(ob[0] * W - cx) < sd / 2 and abs(ob[1] * H - cy) < sd / 2 for ob in others)
+                        behind = inside and near
+                    alpha, _ = carry.step(cam[f] if has and np.isfinite(cam[f, 0]) else None, behind)
+                    shown = alpha > 0
+                else:
+                    shown = has
+                if shown and not in_view:
+                    shown_out += 1
+    return {"right_person_nonoverlap_frames": round(nov_ok / max(nov_n, 1), 4), "nonoverlap_frames": nov_n,
+            "wrong_body_frame_share": round(wb_bad / max(wb_n, 1), 4), "wrong_body_frames_scored": wb_n,
+            "avatar_shown_out_of_frame": shown_out}
 
 
 def score(arms):
@@ -526,6 +611,7 @@ def score(arms):
                 if np.isfinite(err[ovf[b]]).sum() > 5 and np.isfinite(err[~ovf[b]]).sum() > 5:
                     ratio.append(np.nanmedian(err[ovf[b]]) / max(np.nanmedian(err[~ovf[b]]), 1e-3))
                     qual.append((np.nanmedian(err[~ovf[b]]), np.nanmedian(err[ovf[b]])))
+        extra = _extra_measures(arm, d, rows, by_name)
         R = rows
         nE = len(R)
         if not nE:
@@ -548,7 +634,10 @@ def score(arms):
                     "pose_err_overlap_over_alone_median": float(np.median(ratio)) if ratio else None,
                     "pose_err_px_alone_vs_overlap_median": [float(np.median([q[0] for q in qual])), float(np.median([q[1] for q in qual]))] if qual else None,
                     "depth_order_correct": round(sum(r["order_ok"] for r in R) / on_, 3) if on_ else None,
-                    "depth_order_frames": on_, "order_flips_per_event": round(float(np.mean([r["flips"] for r in R if r["order_n"]])), 2) if on_ else None}
+                    "depth_order_frames": on_, "order_flips_per_event": round(float(np.mean([r["flips"] for r in R if r["order_n"]])), 2) if on_ else None,
+                    "events_order_changes_le1": round(float(np.mean([r["flips"] <= 1 for r in R if r["order_n"]])), 3) if on_ else None,
+                    "tracks_overlap_err_over_2x": round(float(np.mean(np.array(ratio) > 2.0)), 3) if ratio else None,
+                    **extra}
         json.dump(R, open(os.path.join(OUT, f"score_rows_{arm}.json"), "w"))
     json.dump(res, open(os.path.join(OUT, "score.json"), "w"), indent=1)
     print(json.dumps(res, indent=1))
@@ -563,6 +652,8 @@ if __name__ == "__main__":
     elif cmd == "mp":
         run_mp()
     elif cmd == "run":
+        if sys.argv[2] in ("B", "T2", "T2r"):
+            _no_lap()
         run_arm(sys.argv[2])
     elif cmd == "score":
-        score(sys.argv[2:] or ["A", "A_trueid", "A_truepose", "A_grey", "A_trueid_grey", "B"])
+        score(sys.argv[2:] or ["A", "A_trueid", "A_truepose", "A_grey", "A_trueid_grey", "B", "T2", "T2r"])
