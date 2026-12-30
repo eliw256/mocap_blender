@@ -510,6 +510,81 @@ def _extra_measures(arm, d, rows, by_name):
             "avatar_shown_out_of_frame": shown_out}
 
 
+def _box_person(bb, info, f, bodies):
+    """Who a tracker box is on: the true body box with the highest IoU (>= 0.2), else None."""
+    if bb is None or not np.isfinite(bb[0]):
+        return None
+    best, bi = None, 0.2
+    for o in bodies:
+        g = gt_box(info["kp2d"][o][f])
+        if g is None:
+            continue
+        ix = max(0, min(bb[2], g[2]) - max(bb[0], g[0])) * max(0, min(bb[3], g[3]) - max(bb[1], g[1]))
+        u = (bb[2] - bb[0]) * (bb[3] - bb[1]) + (g[2] - g[0]) * (g[3] - g[1]) - ix
+        if u > 0 and ix / u > bi:
+            best, bi = o, ix / u
+    return best
+
+
+def split(arm):
+    """T3: each identity failure / unrecovered break, per wrong track, into: switched, lost, reattached_wrong,
+    pose_wrong_body, other (reviews/mask/t3_plan.md)."""
+    rows = json.load(open(os.path.join(OUT, f"score_rows_{arm}.json")))
+    by_name = {v["name"]: v for v in all_seqs().values()}
+    cats = {"identity": collections.Counter(), "unrecovered": collections.Counter()}
+    for r in rows:
+        kinds = []
+        if r["id_fail"]:
+            kinds.append("identity")
+        if r["id_frame_fail"] and (r["recovery"] is None or r["recovery"] > 15):
+            kinds.append("unrecovered")
+        if not kinds:
+            continue
+        z = np.load(os.path.join(OUT, "arms", arm, r["name"] + ".npz"))
+        info = by_name[r["name"]]
+        bodies = sorted(info["kp2d"])
+        fc = min(info["frames"] - 1, r["end"] + WIN)
+        for me, other in ((r["a"], r["b"]), (r["b"], r["a"])):
+            u = z[f"uv_{me}"][fc]
+            if np.isfinite(u[0, 0]):
+                d = {}
+                for o in bodies:
+                    g = info["kp2d"][o][fc, :33]
+                    m = _inimg(g) & np.isfinite(u[:33, 0])
+                    if m.sum() >= MIN_JOINTS:
+                        d[o] = float(np.mean(np.linalg.norm(u[:33][m] - g[m], axis=1)))
+                pose_on = min(d, key=d.get) if d else None
+            else:
+                pose_on = None
+            if pose_on == me:
+                continue                                         # this track is fine
+            has_ids = f"tid_{me}" in z.files
+            bb = z[f"xyxy_{me}"][fc] if has_ids else None
+            if has_ids and not np.isfinite(bb[0]):
+                cat = "lost"
+            elif not has_ids:
+                cat = "other"                                     # arms without tracker ids (A family)
+            else:
+                bp = _box_person(bb, info, fc, bodies)
+                tid_now, tid_start = int(z[f"tid_{me}"][fc]), int(z[f"tid_{me}"][max(0, r["start"] - WIN)])
+                if bp == me:
+                    cat = "pose_wrong_body"
+                elif bp is not None and tid_now == tid_start:
+                    cat = "switched"
+                elif bp is not None:
+                    cat = "reattached_wrong"
+                else:
+                    cat = "other"
+            for k in kinds:
+                cats[k][cat] += 1
+    out = {k: dict(v) for k, v in cats.items()}
+    tr = sum(cats["identity"][c] for c in ("switched", "lost", "reattached_wrong"))
+    tot = sum(cats["identity"].values())
+    out["tracker_caused_share"] = round(tr / tot, 3) if tot else None
+    print(DATA, arm, json.dumps(out))
+    return out
+
+
 def score(arms):
     """Per arm: failure counts per overlap event (definitions fixed in reviews/mask/t1_plan.md)."""
     ev = json.load(open(os.path.join(OUT, "events.json")))
@@ -674,5 +749,7 @@ if __name__ == "__main__":
         if sys.argv[2] in ("B", "T2", "T2r"):
             _no_lap()
         run_arm(sys.argv[2])
+    elif cmd == "split":
+        split(sys.argv[2])
     elif cmd == "score":
         score(sys.argv[2:] or ["A", "A_trueid", "A_truepose", "A_grey", "A_trueid_grey", "B", "T2", "T2r"])
