@@ -151,8 +151,8 @@ def reattach(lost, free, last_box, boxes):
     boxes (x0, y0, x1, y1): a free track overlapping one of them is not taken -> {avatar: new id} (at most one)."""
     if boxes:                       # a track overlapping another avatar's person may be that person: ambiguous
         free = {k: v for k, v in free.items() if not any(_ovl(v, o) for o in boxes)}
-    if len(lost) != 1 or not free:
-        return {}
+    if len(lost) != 1 or len(free) != 1:    # only when unambiguous: one avatar waiting, one unclaimed person in view
+        return {}                           # (bystanders broke a looser rule on the ballroom)
     a = lost[0]
     c = last_box.get(a)
     if c is None:
