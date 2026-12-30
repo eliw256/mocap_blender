@@ -15,8 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mocap.mask.overlay import OverlayPlacer, body_chain, level, to_blender  # noqa: E402
 
 REPO = "/home/eli/Documents/mocap_blender"
-LEAN = os.path.join(REPO, "out", "mask", "m1", "lean")
-OUT = os.path.join(REPO, "out", "mask", "m1b", "place")
+LEAN = os.environ.get("LEAN_DIR", os.path.join(REPO, "out", "mask", "m1", "lean"))
+OUT = os.path.join(os.environ.get("M1B_DIR", os.path.join(REPO, "out", "mask", "m1b")), "place")
 
 
 def place(clip):

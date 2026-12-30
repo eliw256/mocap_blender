@@ -16,7 +16,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 REPO = "/home/eli/Documents/mocap_blender"
 M1 = os.path.join(REPO, "out", "mask", "m1")
-LEAN = os.path.join(M1, "lean")
+LEAN = os.environ.get("LEAN_DIR", os.path.join(M1, "lean"))
 MASKS = os.path.join(M1, "masks")
 CHIBI = os.path.join(M1, "chibi")
 STOCK = os.path.join(REPO, "stock_videos")
@@ -251,7 +251,7 @@ def run_fill(clip):
         np.median(fp) if len(fp) else -1, np.median(pp) if pp else -1, np.median(pm) if pm else -1), flush=True)
 
 
-M1B = os.path.join(REPO, "out", "mask", "m1b")
+M1B = os.environ.get("M1B_DIR", os.path.join(REPO, "out", "mask", "m1b"))
 
 
 def run_fill2(clip, lag=0, mask="yrvm", video=True):
@@ -281,7 +281,7 @@ def run_fill2(clip, lag=0, mask="yrvm", video=True):
             pm = rd["yall"].get(src) > 127                   # nobody tracked: erase every person in view
         pm = SG.dilate(pm.astype(np.uint8) * 255, 10) > 0
         png = os.path.join(cdir, "f_%04d.png" % (fi + 1))
-        rgba = cv2.imread(png, cv2.IMREAD_UNCHANGED) if os.path.exists(png) else None
+        rgba = cv2.imread(png, cv2.IMREAD_UNCHANGED) if (os.path.exists(png) and os.environ.get("NO_AVATAR") != "1") else None
         if rgba is not None and not show[fi]:
             rgba[..., 3] = 0                                 # hidden: not tracked, or a collapsed body
         av = (rgba[..., 3] > 250) if rgba is not None else None
@@ -311,7 +311,7 @@ def run_fill2(clip, lag=0, mask="yrvm", video=True):
            "bg_err_raw_vs_gain": [round(float(np.median(fe[:, 0])), 2), round(float(np.median(fe[:, 1])), 2)] if len(fe) else None,
            "ms_p50_p95_offline_cpu": [round(float(np.median(ms)), 1), round(float(np.percentile(ms, 95)), 1)]}
     os.makedirs(os.path.join(M1B, "erase"), exist_ok=True)
-    json.dump({"summary": res, "rows": rows}, open(os.path.join(M1B, "erase", f"{clip}_lag{lag}_{mask}.json"), "w"))
+    json.dump({"summary": res, "rows": rows}, open(os.path.join(M1B, "erase", f"{clip}_lag{lag}_{mask}{'_noav' if os.environ.get('NO_AVATAR') == '1' else ''}.json"), "w"))
     print(json.dumps(res), flush=True)
 
 

@@ -20,7 +20,7 @@ from mocap.distill.temporal import load_head
 from mocap.placement import Placement, mp_to_blender
 
 REPO = "/home/eli/Documents/mocap_blender"
-OUT = os.path.join(REPO, "out", "mask", "m1", "lean")
+OUT = os.environ.get("LEAN_DIR", os.path.join(REPO, "out", "mask", "m1", "lean"))
 
 
 def one(clip, eng, head):
