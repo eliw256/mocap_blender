@@ -207,3 +207,27 @@ updated after each chunk of work. It is also the working session's memory across
   - **BoT-SORT** is already at 59/25 on BEDLAM.
 - **Incident:** Ultralytics auto-installed `lap`. It was uninstalled, those results discarded, and the run redone
   with SciPy. Disclosed in the PR.
+
+### Dec 30: card T2, two people (Eli: "Build T2 with BoT-SORT and one shared mask")
+- **PR #26** (on #25), card e91, private before/after page with two avatars.
+- **Built (`mocap/multi.py`):**
+  - BoT-SORT tracks; SciPy matching, no installs;
+  - one shared mask;
+  - shared tilt;
+  - far-to-near drawing;
+  - hidden-person carry (the planning session's default, not Eli's);
+  - unambiguous-only re-attach.
+- **BEDLAM vs today's tracker:**
+  - identity lost 381 → 26;
+  - wrong-body pose 381 → 60 events;
+  - depth order 33% → 98% (pass).
+- **Failing:**
+  - identity (bar 0);
+  - right person 98.4% (bar 99%);
+  - wrong-body frames 4–19%;
+  - shared-mask leak 85% (bar 90%).
+- **One-person guard passes:** erase 0.934 / 0.889 against a fresh baseline of 0.911 / 0.875.
+- **Lessons:**
+  - BoT-SORT drops tracks after 1 s, so re-attach is needed.
+  - Looser re-attach rules grabbed partners or spectators on the ballroom.
+- **Incident:** one command was blocked by the rm safety check and redone without the removal.
