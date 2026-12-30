@@ -34,7 +34,7 @@ a private page.
 | pose on the wrong body / identity lost (events) | 381 / 381 | 72 / 11 | **60 / 26** | – / 0 |
 | right person, non-overlap frames | 49% | 99.8% | **98.4%** | ≥ 99% |
 | pose on the wrong body, share of frames | 53% | 2.0% | **4.2%** | ≤ 1% |
-| broken events back within 0.5 s | 18 / 384 | 63 / 75 | **15 / 57** | all |
+| broken events back within 0.5 s | 18 / 384 | 63 / 75 | **15 / 58** | all |
 | depth order right (gap ≥ 0.3 m) | 33% | 96% | **98.2%** | ≥ 95% |
 | events with ≤ 1 order change | 65% | 86% | **97%** | all |
 | pose error overlapped ÷ alone (median; tracks > 2×) | 0.97 (15%) | 1.19 (15%) | **1.08 (9%)** | ≤ 2× |
