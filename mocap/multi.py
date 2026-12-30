@@ -177,11 +177,14 @@ class Matcher:
     GATE, W_COLOUR, ID_BONUS = 2.5, 2.0, 0.3
 
     SWAP_MARGIN = 0.1               # colour-only re-check at separation: swap only if clearly better
+    BYSTANDER_S = 1.0               # a track left unassigned this long is somebody else: never assigned
+    REENTRY_COLOUR = 0.3            # an avatar lost > 0.5 s comes back only on a clear colour match
 
     def __init__(self, fps):
         self.fps = fps
         self.av = {}                 # key -> dict(box, vel, hist, n_hist, lost, tid, crowded_with, clear_for)
         self.swaps = 0
+        self.unassigned = {}         # BoT-SORT id -> frames seen without an avatar
 
     @staticmethod
     def torso_hist(rgb, box):
@@ -232,6 +235,10 @@ class Matcher:
                     cc = float(np.sqrt(max(0.0, 1.0 - np.sum(np.sqrt(a["hist"] * hists[j])))))
                 wc = self.W_COLOUR * (0.3 if crowded[j] else 1.0) * (1.0 + min(lost_s, 2.0))
                 C[i, j] = w_pos * min(cp, 3.0) + 0.5 * cs + wc * cc - (self.ID_BONUS if tids[j] == a["tid"] else 0.0)
+                if tids[j] != a["tid"] and self.unassigned.get(int(tids[j]), 0) >= self.BYSTANDER_S * self.fps:
+                    C[i, j] = 1e3                                   # a bystander, seen for a while without an avatar
+                if lost_s > 0.5 and not (a["hist"] is not None and hists[j] is not None and cc < self.REENTRY_COLOUR):
+                    C[i, j] = 1e3                                   # long gone: back only on a clear colour match
         rows, cols = linear_sum_assignment(C)
         out = {}
         for i, j in zip(rows, cols):
@@ -265,6 +272,11 @@ class Matcher:
                         self.swaps += 1
                     self.av[o]["crowded_with"].discard(k)
                 a["crowded_with"] = set()
+        taken = {int(tids[out[k]]) for k in out}
+        for j in range(n):
+            t = int(tids[j])
+            if t not in taken:
+                self.unassigned[t] = self.unassigned.get(t, 0) + 1
         for i, k in enumerate(keys):
             a = self.av[k]
             if k in out:
