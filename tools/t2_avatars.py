@@ -104,9 +104,10 @@ def video(name):
     S = {v["name"]: v for v in T.all_seqs().values()}
     info = S[name]
     yolo = YOLO(os.path.join(REPO, "out", "mask", "models", "yolo11s-seg.pt"))
-    od = os.path.join(REPO, "out", "two_person", "avatars", T.DATA, name)
+    od = os.path.join(REPO, "out", "two_person", "avatars", T.DATA, name + os.environ.get("AV_TAG", ""))
     renders = {}
-    for arm, after in (("A", False), ("T2", True)):
+    ARMS = (os.environ.get("AV_BEFORE", "A"), os.environ.get("AV_AFTER", "T2"))
+    for arm, after in ((ARMS[0], ARMS[0] != "A"), (ARMS[1], True)):
         z = np.load(os.path.join(T.OUT, "arms", arm, name + ".npz"))
         bodies = [int(b) for b in z["bodies"] if np.isfinite(z[f"rel_{int(b)}"][:, 0, 0]).sum() > 10][:2]
         pitches = pitch_of(name, arm, bodies, after)
@@ -117,22 +118,22 @@ def video(name):
             tk, ojp, alpha, depth = place_track(name, arm, b, info, d, shared_p if after else pitches[b], carry=after)
             rd = os.path.join(d, f"r{b}")
             os.makedirs(rd, exist_ok=True)
-            subprocess.run(["blender", "-b", BLEND, "--python", os.path.join(REPO, ".claude", "worktrees", "t2", "tools", "overlay_render.py"),
-                            "--", tk, ojp, rd, os.path.join(REPO, ".claude", "worktrees", "t2"), "1", "chain", "mid"],
+            subprocess.run(["blender", "-b", BLEND, "--python", os.path.join(os.path.dirname(os.path.abspath(__file__)), "overlay_render.py"),
+                            "--", tk, ojp, rd, os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "1", "chain", "mid"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             renders[arm][b] = (rd, alpha, depth)
     vd = os.path.join(od, "frames")
     os.makedirs(vd, exist_ok=True)
     from mocap.mask.plate import MiGAN
     mig = MiGAN()                                              # never-seen background (someone who stands still)
-    ers = {"A": Eraser(T.H, T.W), "T2": Eraser(T.H, T.W)}
-    zA = np.load(os.path.join(T.OUT, "arms", "A", name + ".npz"))
+    ers = {ARMS[0]: Eraser(T.H, T.W), ARMS[1]: Eraser(T.H, T.W)}
+    zA = np.load(os.path.join(T.OUT, "arms", ARMS[0], name + ".npz"))
     for f, fr in enumerate(T.frames(name)):
         r = yolo(np.ascontiguousarray(fr[..., ::-1]), conf=0.25, verbose=False, retina_masks=True)[0]
         res = {"cls": r.boxes.cls.cpu().numpy().astype(int) if r.boxes is not None else np.zeros(0, int),
                "masks": (r.masks.data.cpu().numpy() > 0.5) if r.masks is not None else None}
         panes = []
-        for arm in ("A", "T2"):
+        for arm in ARMS:
             bodies = list(renders[arm])
             if arm == "A":                      # today: erase the first track's person only (one-person system)
                 u = zA[f"uv_{bodies[0]}"][f]
@@ -144,7 +145,7 @@ def video(name):
             else:
                 hands = []
                 for b in bodies:
-                    u = np.load(os.path.join(T.OUT, "arms", "T2", name + ".npz"))[f"uv_{b}"][f]
+                    u = np.load(os.path.join(T.OUT, "arms", arm, name + ".npz"))[f"uv_{b}"][f]
                     if np.isfinite(u[0, 0]):
                         hands.append(u[15:23])
                 pm = shared_mask(res, hands, (T.H, T.W))
@@ -165,8 +166,8 @@ def video(name):
             panes.append(img.astype(np.uint8))
         frame = np.hstack(panes)
         cv2.rectangle(frame, (0, 0), (frame.shape[1], 40), (21, 24, 29), -1)
-        cv2.putText(frame, "before: today's tracker", (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (238, 238, 238), 2, cv2.LINE_AA)
-        cv2.putText(frame, "after: T2 (BoT-SORT, one shared mask)", (T.W + 14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (238, 238, 238), 2, cv2.LINE_AA)
+        cv2.putText(frame, "before: " + {"A": "today's tracker", "T2": "T2 (BoT-SORT ids)"}.get(ARMS[0], ARMS[0]), (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (238, 238, 238), 2, cv2.LINE_AA)
+        cv2.putText(frame, "after: " + {"T2": "T2 (BoT-SORT, one shared mask)", "T3": "T3 (matcher: position + colour)"}.get(ARMS[1], ARMS[1]), (T.W + 14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (238, 238, 238), 2, cv2.LINE_AA)
         cv2.imwrite(os.path.join(vd, f"{f:05d}.jpg"), frame[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 88])
     mp4 = od + ".mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "30", "-pattern_type", "glob", "-i", vd + "/*.jpg",
