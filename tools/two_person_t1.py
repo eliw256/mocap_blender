@@ -275,11 +275,15 @@ def run_arm(arm):
         if os.path.exists(p_out):
             continue
         n = info["frames"]
+        if yolo is not None and getattr(yolo, "predictor", None) is not None:
+            for trk in getattr(yolo.predictor, "trackers", []) or []:
+                trk.reset()                                   # no BoT-SORT state from the previous clip (T3 fix)
         mp_px = np.load(os.path.join(OUT, "mp", name + ".npy")) if arm.startswith("A") else None
         bodies = sorted(info["kp2d"])
         T = {b: {"ct": CropTracker(W, H, FPS), "started": False, "uv": np.full((n, 75, 2), np.nan, np.float32),
                  "s3": np.full((n, 75, 3), np.nan, np.float32), "s2": np.full((n, 75, 2), np.nan, np.float32),
-                 "tok": None, "box": np.full((n, 3), np.nan, np.float32), "last": None, "tid": None} for b in bodies}
+                 "tok": None, "box": np.full((n, 3), np.nan, np.float32), "last": None, "tid": None,
+                 "tids": np.full(n, -1, np.int64), "xyxy": np.full((n, 4), np.nan, np.float32)} for b in bodies}
         toks = {b: [None] * n for b in bodies}
         for f, fr in enumerate(frames(name)):
             if f >= n:
@@ -334,6 +338,7 @@ def run_arm(arm):
                     if not len(hit):
                         continue                              # track lost this frame
                     bb = xyxy[hit[0]]
+                    t["tids"][f], t["xyxy"][f] = t["tid"], bb
                     bx = (np.array([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2]), float(max(bb[2] - bb[0], bb[3] - bb[1])) * 1.2)
                 else:
                     if not t["started"]:
@@ -414,6 +419,7 @@ def run_arm(arm):
                         cams[b][f] = pls[b].step(rels[b][f], T[b]["uv"][f])["cam_t"]
             for b in bodies:
                 res[f"uv_{b}"], res[f"rel_{b}"], res[f"cam_{b}"], res[f"box_{b}"] = T[b]["uv"], rels[b], cams[b], T[b]["box"]
+                res[f"tid_{b}"], res[f"xyxy_{b}"] = T[b]["tids"], T[b]["xyxy"]
             np.savez_compressed(p_out, bodies=np.array(bodies), **res)
             print(arm, name, n, "frames", flush=True)
             continue
@@ -434,6 +440,7 @@ def run_arm(arm):
                 for j, i in enumerate(idx):
                     cam[i] = pl.step(r[j], t["uv"][i])["cam_t"]
             res[f"uv_{b}"], res[f"rel_{b}"], res[f"cam_{b}"], res[f"box_{b}"] = t["uv"], rel, cam, t["box"]
+            res[f"tid_{b}"], res[f"xyxy_{b}"] = t["tids"], t["xyxy"]
         np.savez_compressed(p_out, bodies=np.array(bodies), **res)
         print(arm, name, n, "frames", flush=True)
     json.dump({"frame_ms_p50": float(np.median(ms["frame"])) if ms["frame"] else None,
