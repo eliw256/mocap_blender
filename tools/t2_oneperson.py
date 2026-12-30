@@ -29,7 +29,7 @@ def one(clip, eng, head):
     W, H, fps, n = int(B["W"]), int(B["H"]), float(B["fps"]), len(B["rel"])
     info = probe(os.path.join(REPO, "stock_videos", clip + ".mp4"))
     pt = PersonTracks(masks=False)
-    tid = None
+    tid, last_c = None, None
     s3 = np.full((n, 75, 3), np.nan, np.float32)
     s2 = np.full((n, 75, 2), np.nan, np.float32)
     uv = np.full((n, 75, 2), np.nan, np.float32)
@@ -42,10 +42,17 @@ def one(clip, eng, head):
             areas = [(r["xyxy"][i, 2] - r["xyxy"][i, 0]) * (r["xyxy"][i, 3] - r["xyxy"][i, 1]) for i in person]
             tid = int(r["ids"][person[int(np.argmax(areas))]])
         hit = [i for i in person if r["ids"][i] == tid]
+        if not hit and tid is not None and len(person):        # re-attach after a long absence (mocap.multi.reattach)
+            from mocap.multi import reattach
+            free = {int(r["ids"][i]): r["xyxy"][i] for i in person}
+            new = reattach([0], free, {0: last_c} if last_c is not None else {}, None)
+            tid = new.get(0, tid)
+            hit = [i for i in person if r["ids"][i] == tid]
         if not hit:
             continue
         bb = r["xyxy"][hit[0]]
         c, side = np.array([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2]), float(max(bb[2] - bb[0], bb[3] - bb[1])) * 1.2
+        last_c = c
         a3, a2, t_, _ = eng.run_crops([crop_square(np.ascontiguousarray(fr), c, side)])
         s3[fi], s2[fi], toks[fi] = a3[0], a2[0], t_[0]
         uv[fi] = c[None] + a2[0] * side / 2

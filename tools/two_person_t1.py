@@ -319,6 +319,16 @@ def run_arm(arm):
                         if best is None:
                             continue
                     hit = np.flatnonzero(ids == t["tid"])
+                    if not len(hit) and arm == "T2":          # re-attach after a long absence (mocap.multi.reattach)
+                        from mocap.multi import reattach
+                        claimed = {T[o]["tid"] for o in bodies if T[o]["tid"] is not None}
+                        lost = [o for o in bodies if T[o]["tid"] is not None and T[o]["tid"] not in set(ids.tolist())]
+                        free = {int(k): bb for k, bb in zip(ids, xyxy) if k not in claimed}
+                        lb = {o: T[o]["last"][0] for o in lost if T[o]["last"] is not None}
+                        new = reattach(lost, free, lb, None)
+                        if b in new:
+                            t["tid"] = new[b]
+                            hit = np.flatnonzero(ids == t["tid"])
                     if not len(hit):
                         continue                              # track lost this frame
                     bb = xyxy[hit[0]]

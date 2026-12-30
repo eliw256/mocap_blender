@@ -134,3 +134,17 @@ def draw_order(depths):
     """Indices far to near (draw in this order: nearer avatars cover farther ones)."""
     d = np.asarray(depths, float)
     return list(np.argsort(-np.nan_to_num(d, nan=-1e9)))
+
+
+def reattach(lost, free, last_box, boxes):
+    """A person who leaves for longer than BoT-SORT's buffer (1 s) comes back with a new track id. If exactly one
+    avatar is waiting for its track and unclaimed person tracks exist, give it the one nearest its last box; with two
+    or more waiting it is ambiguous, so they wait (a real matcher's job). lost: avatar keys whose track is missing;
+    free: {track id: (x0, y0, x1, y1)} unclaimed; last_box: {avatar: (cx, cy)} -> {avatar: new id} (at most one)."""
+    if len(lost) != 1 or not free:
+        return {}
+    a = lost[0]
+    c = last_box.get(a)
+    if c is None:
+        return {a: max(free, key=lambda k: (free[k][2] - free[k][0]) * (free[k][3] - free[k][1]))}
+    return {a: min(free, key=lambda k: np.hypot((free[k][0] + free[k][2]) / 2 - c[0], (free[k][1] + free[k][3]) / 2 - c[1]))}
