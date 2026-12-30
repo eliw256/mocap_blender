@@ -156,8 +156,68 @@ def masks(arm):
     print(json.dumps(summ, indent=1))
 
 
+def shared(arm, lag=2):
+    """T2 erase bar: one shared mask of everyone in view (mocap.multi.shared_mask, held objects from the arm's tracked
+    hands), taken `lag` frames old, fed to erase v2. Leak of both people together (visible share of their combined
+    true area), all frames and overlap frames; fill error against the true background on B where A is absent."""
+    from mocap.mask import seg as SG
+    from mocap.mask.plate import Eraser
+    from mocap.mask.store import MaskReader
+    from mocap.multi import shared_mask
+    from ultralytics import YOLO
+    yolo = YOLO(os.path.join(REPO, "out", "mask", "models", "yolo11s-seg.pt"))
+    ev = json.load(open(os.path.join(OUT, "events.json")))
+    leak_all, leak_ov, fill = [], [], []
+    for f in sorted(os.listdir(os.path.join(OUT, "labels"))):
+        name = f[:-4]
+        p = os.path.join(OUT, "arms", arm, name + ".npz")
+        if not os.path.exists(p):
+            continue
+        z = np.load(p)
+        L = np.load(os.path.join(OUT, "labels", f))
+        tA, tB = MaskReader(os.path.join(OUT, "truth", name + "_A.npz")), MaskReader(os.path.join(OUT, "truth", name + "_B.npz"))
+        bg = clip_frames(str(L["bg_clip"]), int(L["bg_start"]), N)
+        mo = MaskReader(os.path.join(MASKS, str(L["bg_clip"]), "yrvm.npz"))
+        ov = np.zeros(N, bool)
+        for e in ev:
+            if e["name"] == name:
+                ov[e["start"]:e["end"] + 1] = True
+        er, masks = Eraser(H, W), []
+        for t in range(N):
+            fr = cv2.imread(os.path.join(OUT, "frames", name, f"{t:05d}.jpg"))[..., ::-1].copy()
+            r = yolo(np.ascontiguousarray(fr[..., ::-1]), conf=0.25, verbose=False, retina_masks=True)[0]
+            res = {"cls": r.boxes.cls.cpu().numpy().astype(int) if r.boxes is not None else np.zeros(0, int),
+                   "masks": (r.masks.data.cpu().numpy() > 0.5) if r.masks is not None else None}
+            hands = [z[f"uv_{b}"][t][[15, 16, 17, 18, 19, 20, 21, 22]] for b in (0, 1) if np.isfinite(z[f"uv_{b}"][t, 0, 0])]
+            masks.append(shared_mask(res, hands, (H, W)))
+            pm = masks[max(0, t - lag)]
+            out, erase, st = er.step(fr, SG.dilate(pm.astype(np.uint8) * 255, 10) > 0, None, inpaint=None)
+            if t < 30:
+                continue                                       # the plate learns for a second first
+            T_ = (tA.get(t) > 127) | (tB.get(t) > 127)
+            lk = float((T_ & ~erase).sum() / max(T_.sum(), 1))
+            leak_all.append(lk)
+            if ov[t]:
+                leak_ov.append(lk)
+            reg = (tB.get(t) > 127) & erase & (er.p.known | er.p.filled) & ~(SG.dilate(mo.get(int(L["bg_start"]) + t), 15) > 0)
+            if reg.sum() > 500:
+                fill.append(float(np.mean(np.abs(out[reg].astype(float) - bg[t][reg].astype(float)))))
+        print(name, flush=True)
+    a, o = np.array(leak_all), np.array(leak_ov)
+    summ = {"arm": arm, "lag": lag, "frames": int(len(a)), "overlap_frames": int(len(o)),
+            "leak_both_under_1pct_all": round(float(np.mean(a < 0.01)), 3),
+            "leak_both_under_1pct_overlap": round(float(np.mean(o < 0.01)), 3) if len(o) else None,
+            "leak_both_median_pct": round(100 * float(np.median(a)), 2),
+            "fill_err_median": round(float(np.median(fill)), 2) if fill else None,
+            "fill_err_p90": round(float(np.percentile(fill, 90)), 2) if fill else None}
+    json.dump(summ, open(os.path.join(OUT, f"shared_{arm}_lag{lag}.json"), "w"), indent=1)
+    print(json.dumps(summ, indent=1))
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "build":
         build()
     elif sys.argv[1] == "masks":
         masks(sys.argv[2])
+    elif sys.argv[1] == "shared":
+        shared(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 2)
