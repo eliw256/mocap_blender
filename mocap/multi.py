@@ -293,3 +293,180 @@ class Matcher:
                 a["lost"] += 1
                 a["vel"] = a["vel"] * 0.8
         return out
+
+
+def _bd(p, q):
+    """Bhattacharyya distance between two normalised histograms (0 = same, 1 = disjoint)."""
+    if p is None or q is None or not np.isfinite(p).all() or not np.isfinite(q).all():
+        return None
+    return float(np.sqrt(max(0.0, 1.0 - np.sum(np.sqrt(np.clip(p, 0, None) * np.clip(q, 0, None))))))
+
+
+class Gatekeeper:
+    """T4 (reviews/mask/t4_plan.md): BoT-SORT's tracking frame to frame; the colour matcher acts only when an overlap
+    comes apart (separation check) or when a lost person comes back (return check).
+
+    - An avatar whose track vanishes while it overlaps another avatar is HIDDEN: it gets no box (the overlay carries
+      it on for HIDDEN_CARRY_S); if BoT-SORT brings the same track back it takes it, else it waits for the checks.
+    - Separation check, after K clear frames: the group's avatars are assigned to the group's boxes (and new unclaimed
+      boxes near the group) by clothing colour summed over those K frames; BoT-SORT's assignment is changed only if
+      the colour cost drops by MARGIN. If the avatars' own colours are within TOO_CLOSE, BoT-SORT's assignment stays
+      (counted as too close to call).
+    - Return check: a lost avatar takes a new, unclaimed track that isn't a bystander (unclaimed > 1 s) only if their
+      colours match within RET over K clear frames of that track.
+    - Colour is learned only from clear views (overlapping nobody for 0.5 s)."""
+
+    def __init__(self, fps, K=10, margin=0.1, ret=0.35, too_close=0.15, carry_s=None, bystander_s=1.0, learn_after=15):
+        self.fps, self.K, self.margin, self.ret, self.too_close = fps, K, margin, ret, too_close
+        self.learn_after = learn_after        # clear frames before colour is learned (tuned on the tuning half)
+        self.carry = int(round((HIDDEN_CARRY_S if carry_s is None else carry_s) * fps))
+        self.bystander = int(round(bystander_s * fps))
+        self.av = {}
+        self.unclaimed = {}          # tid -> consecutive frames without an avatar
+        self.buf = {}                # tid -> recent clear-frame histograms
+        self.stats = {"swaps": 0, "returns": 0, "too_close": 0, "hidden": 0}
+
+    def add(self, key, tid):
+        self.av[key] = {"tid": int(tid), "status": "tracked", "hidden": 0, "box": None, "hist": None, "n": 0,
+                        "group": set(), "clear": 99}
+
+    def _learn(self, a, h):
+        if h is None or not np.isfinite(h).all():
+            return
+        a["n"] += 1
+        r = max(0.02, 1.0 / a["n"])
+        a["hist"] = h.copy() if a["hist"] is None else (1 - r) * a["hist"] + r * h
+
+    def step(self, boxes, tids, hists):
+        """boxes (n, 4), tids (n,), hists (n, 128) -> {avatar: box index}."""
+        n = len(boxes)
+        idx = {int(t): j for j, t in enumerate(tids) if t >= 0}
+        out = {}
+        claimed = set()
+        for k, a in self.av.items():                                   # 1. follow BoT-SORT
+            if a["status"] in ("tracked", "hidden") and a["tid"] in idx and a["tid"] not in claimed:
+                out[k] = idx[a["tid"]]
+                claimed.add(a["tid"])
+                if a["status"] == "hidden":
+                    a["status"], a["hidden"] = "tracked", 0
+        crowded = [any(_ovl(boxes[j], boxes[i], 0.05) for i in range(n) if i != j) for j in range(n)]
+        for j in range(n):                                             # clear-frame colour buffer per track
+            t = int(tids[j])
+            if t < 0:
+                continue
+            if crowded[j]:
+                self.buf[t] = []
+            else:
+                self.buf.setdefault(t, []).append(hists[j])
+                self.buf[t] = self.buf[t][-self.K:]
+        for k, a in self.av.items():                                   # 2. not found: hidden or lost
+            if k in out:
+                continue
+            if a["status"] == "tracked":
+                a["status"] = "hidden" if a["group"] else "lost"
+                self.stats["hidden"] += int(a["status"] == "hidden")
+            if a["status"] == "hidden":
+                a["hidden"] += 1
+                if a["hidden"] > self.carry:
+                    a["status"] = "lost"
+        # 3. overlap groups among the avatars we can see
+        for k in out:
+            a = self.av[k]
+            others = [o for o in out if o != k and _ovl(boxes[out[k]], boxes[out[o]], 0.05)]
+            if others:
+                a["group"] |= set(others)
+                for o in others:
+                    self.av[o]["group"].add(k)
+                a["clear"] = 0
+            else:
+                a["clear"] += 1
+        for t in list(self.unclaimed):
+            if t not in idx:
+                del self.unclaimed[t]
+        for t in idx:
+            self.unclaimed[t] = 0 if t in claimed else self.unclaimed.get(t, 0) + 1
+        # separation check: a group whose visible members have all been clear for K frames
+        done = set()
+        for k in list(out):
+            a = self.av[k]
+            if not a["group"] or k in done:
+                continue
+            members = {k} | a["group"]
+            vis = [m for m in members if m in out]
+            if any(self.av[m]["clear"] < self.K for m in vis):
+                continue
+            done |= members
+            self._separate(members, out, boxes, tids, idx, claimed)
+            for m in members:
+                self.av[m]["group"] = set()
+        # 4. return check for lost avatars
+        lost = [k for k, a in self.av.items() if a["status"] == "lost" and a["hist"] is not None]
+        free = [t for t in idx if t not in claimed and self.unclaimed.get(t, 0) <= self.bystander
+                and len(self.buf.get(t, [])) >= self.K]
+        if lost and free:
+            from scipy.optimize import linear_sum_assignment
+            C = np.full((len(lost), len(free)), 9.0)
+            for i, k in enumerate(lost):
+                for j, t in enumerate(free):
+                    d = _bd(self.av[k]["hist"], np.nanmean(self.buf[t], 0))
+                    if d is not None and d < self.ret:
+                        C[i, j] = d
+            for i, j in zip(*linear_sum_assignment(C)):
+                if C[i, j] < 9.0:
+                    k, t = lost[i], free[j]
+                    self.av[k].update(tid=t, status="tracked", hidden=0)
+                    out[k] = idx[t]
+                    claimed.add(t)
+                    self.stats["returns"] += 1
+        # 5. colour from clear views only
+        for k, j in out.items():
+            a = self.av[k]
+            a["box"], a["tid"] = np.asarray(boxes[j], float), int(tids[j])
+            if not crowded[j] and a["clear"] >= self.learn_after:
+                self._learn(a, hists[j])
+        return out
+
+    def _separate(self, members, out, boxes, tids, idx, claimed):
+        from scipy.optimize import linear_sum_assignment
+        mem = [m for m in members if self.av[m]["hist"] is not None]
+        if len(mem) < 1:
+            return
+        models = [self.av[m]["hist"] for m in mem]
+        if len(mem) > 1:
+            close = min(_bd(models[i], models[j]) or 0.0 for i in range(len(mem)) for j in range(i + 1, len(mem)))
+            if close < self.too_close:
+                self.stats["too_close"] += 1
+                return                                                    # keep BoT-SORT's assignment
+        cand = [self.av[m]["tid"] for m in mem if m in out]
+        near = [t for t in idx if t not in claimed and self.unclaimed.get(t, 0) <= self.bystander
+                and any(_ovl(boxes[idx[t]], self.av[m]["box"], 0.0) or
+                        np.hypot(*(((boxes[idx[t]][:2] + boxes[idx[t]][2:]) - (self.av[m]["box"][:2] + self.av[m]["box"][2:])) / 2))
+                        < 1.5 * (self.av[m]["box"][3] - self.av[m]["box"][1]) for m in mem if self.av[m]["box"] is not None)]
+        cand = list(dict.fromkeys(cand + near))
+        cand = [t for t in cand if len(self.buf.get(t, [])) >= self.K]
+        if not cand:
+            return
+        C = np.full((len(mem), len(cand)), 9.0)
+        for i in range(len(mem)):
+            for j, t in enumerate(cand):
+                d = _bd(models[i], np.nanmean(self.buf[t], 0))
+                if d is not None:
+                    C[i, j] = d
+        cur = sum(C[i, cand.index(self.av[m]["tid"])] for i, m in enumerate(mem) if m in out and self.av[m]["tid"] in cand)
+        rows, cols = linear_sum_assignment(C)
+        new = {mem[i]: cand[j] for i, j in zip(rows, cols) if C[i, j] < 9.0}
+        new_cost = sum(C[i, j] for i, j in zip(rows, cols) if C[i, j] < 9.0 and mem[i] in out)
+        changed = any(new.get(m) != self.av[m]["tid"] for m in mem if m in out)
+        if changed and new_cost + self.margin < cur:
+            for m, t in new.items():
+                if m in out or C[mem.index(m), cand.index(t)] < self.ret:
+                    self.av[m].update(tid=t, status="tracked", hidden=0)
+                    out[m] = idx[t]
+                    claimed.add(t)
+            self.stats["swaps"] += 1
+        else:                                                             # hidden members: back only on a clear match
+            for i, m in enumerate(mem):
+                if m not in out and m in new and C[i, cand.index(new[m])] < self.ret and new[m] not in claimed:
+                    self.av[m].update(tid=new[m], status="tracked", hidden=0)
+                    out[m] = idx[new[m]]
+                    claimed.add(new[m])

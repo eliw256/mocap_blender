@@ -36,12 +36,33 @@ def one(clip, eng, head):
     box = np.full((n, 3), np.nan, np.float32)
     toks = [None] * n
     use_matcher = os.environ.get("USE_MATCHER") == "1"          # T3: mocap.multi.Matcher instead of track ids
+    use_gk = os.environ.get("USE_GATEKEEPER") == "1"            # T4: mocap.multi.Gatekeeper (frozen settings)
+    if use_gk:
+        from mocap.multi import Gatekeeper, Matcher as _M
+        from tools.two_person_t1 import T4_PARAMS
+        gk = Gatekeeper(fps, **T4_PARAMS)
     if use_matcher:
         from mocap.multi import Matcher
         mt = Matcher(fps)
     for fi, fr in read_frames(info, 1280, 0, n):
         r = pt.step(fr)
         person = np.flatnonzero((r["cls"] == 0) & (r["ids"] >= 0))
+        if use_gk:
+            pb, pid = r["xyxy"][person], r["ids"][person]
+            if not gk.av and len(person):                      # the largest person on the first frame
+                k = int(np.argmax((pb[:, 2] - pb[:, 0]) * (pb[:, 3] - pb[:, 1])))
+                gk.add(0, int(pid[k]))
+            hs = np.stack([(lambda h: h if h is not None else np.full(128, np.nan))(_M.torso_hist(fr, bb)) for bb in pb]) if len(person) else np.zeros((0, 128))
+            got = gk.step(pb, pid, hs)
+            if 0 not in got:
+                continue
+            bb = pb[got[0]]
+            c, side = np.array([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2]), float(max(bb[2] - bb[0], bb[3] - bb[1])) * 1.2
+            a3, a2, t_, _ = eng.run_crops([crop_square(np.ascontiguousarray(fr), c, side)])
+            s3[fi], s2[fi], toks[fi] = a3[0], a2[0], t_[0]
+            uv[fi] = c[None] + a2[0] * side / 2
+            box[fi] = (c[0] / W, c[1] / H, side / max(W, H))
+            continue
         if use_matcher:
             pb, pid = r["xyxy"][person], r["ids"][person]
             if not mt.av and len(person):                      # the largest person on the first frame
