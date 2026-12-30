@@ -261,7 +261,7 @@ def run_arm(arm):
     S = all_seqs()
     eng, head = EngineStudent(SE.CKPT), load_head(SE.HEAD)
     yolo = None
-    if ("grey" in arm or arm in ("B", "T2", "T2r")):
+    if ("grey" in arm or arm in ("B", "T2", "T2r", "T3")):
         _no_lap()
         from ultralytics import YOLO
         yolo = YOLO(os.path.join(REPO, "out", "mask", "models", "yolo11s-seg.pt"))
@@ -275,11 +275,16 @@ def run_arm(arm):
         if os.path.exists(p_out):
             continue
         n = info["frames"]
+        if yolo is not None and getattr(yolo, "predictor", None) is not None:
+            for trk in getattr(yolo.predictor, "trackers", []) or []:
+                trk.reset()                                   # no BoT-SORT state from the previous clip (T3 fix)
+        matcher = None
         mp_px = np.load(os.path.join(OUT, "mp", name + ".npy")) if arm.startswith("A") else None
         bodies = sorted(info["kp2d"])
         T = {b: {"ct": CropTracker(W, H, FPS), "started": False, "uv": np.full((n, 75, 2), np.nan, np.float32),
                  "s3": np.full((n, 75, 3), np.nan, np.float32), "s2": np.full((n, 75, 2), np.nan, np.float32),
-                 "tok": None, "box": np.full((n, 3), np.nan, np.float32), "last": None, "tid": None} for b in bodies}
+                 "tok": None, "box": np.full((n, 3), np.nan, np.float32), "last": None, "tid": None,
+                 "tids": np.full(n, -1, np.int64), "xyxy": np.full((n, 4), np.nan, np.float32)} for b in bodies}
         toks = {b: [None] * n for b in bodies}
         for f, fr in enumerate(frames(name)):
             if f >= n:
@@ -287,17 +292,57 @@ def run_arm(arm):
             t0 = time.perf_counter()
             yres = None
             if yolo is not None:
-                if arm in ("B", "T2", "T2r"):
+                if arm in ("B", "T2", "T2r", "T3"):
                     yres = yolo.track(np.ascontiguousarray(fr[..., ::-1]), persist=True, tracker=(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mocap", "botsort_reid.yaml") if arm == "T2r" else "botsort.yaml"),
                                       classes=[0], conf=0.25, verbose=False, retina_masks=False)[0]
                 else:
                     yres = yolo(np.ascontiguousarray(fr[..., ::-1]), classes=[0], conf=0.25, verbose=False,
                                 retina_masks=True)[0]
             crops, who = [], []
+            assign = {}
+            if arm == "T3" and yres is not None and yres.boxes is not None and len(yres.boxes):
+                from mocap.multi import Matcher
+                if f == 0 or matcher is None:
+                    matcher = Matcher(FPS)
+                ids_ = yres.boxes.id.cpu().numpy().astype(int) if yres.boxes.id is not None else np.full(len(yres.boxes), -1)
+                xyxy_ = yres.boxes.xyxy.cpu().numpy()
+                used = set()
+                for b in bodies:                              # hand assignment on each person's first visible frame
+                    if b in matcher.av:
+                        continue
+                    g = gt_box(info["kp2d"][b][f])
+                    if g is None:
+                        continue
+                    best, iou = None, 0.3
+                    for j, bb in enumerate(xyxy_):
+                        if j in used:
+                            continue
+                        ix = max(0, min(bb[2], g[2]) - max(bb[0], g[0])) * max(0, min(bb[3], g[3]) - max(bb[1], g[1]))
+                        u = (bb[2] - bb[0]) * (bb[3] - bb[1]) + (g[2] - g[0]) * (g[3] - g[1]) - ix
+                        if u > 0 and ix / u > iou:
+                            best, iou = j, ix / u
+                    if best is not None:
+                        used.add(best)
+                        matcher.add(b, xyxy_[best], int(ids_[best]), fr)
+                assign = matcher.step(fr, xyxy_, ids_)
+            elif arm == "T3" and matcher is not None:
+                matcher.step(fr, np.zeros((0, 4)), np.zeros(0, int))
             for b in bodies:
                 t = T[b]
                 gtb = box_from_gt(info["kp2d"][b][f])
-                if arm in ("B", "T2", "T2r"):
+                if arm == "T3":
+                    if b not in assign:
+                        continue
+                    j = assign[b]
+                    bb = xyxy_[j]
+                    t["tid"] = int(ids_[j])
+                    t["tids"][f], t["xyxy"][f] = t["tid"], bb
+                    bx = (np.array([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2]), float(max(bb[2] - bb[0], bb[3] - bb[1])) * 1.2)
+                    t["last"] = bx
+                    crops.append(crop_square(np.ascontiguousarray(fr), bx[0], bx[1]))
+                    who.append((b, bx))
+                    continue
+                if arm in ("B", "T2", "T2r", "T3"):
                     if yres is None or yres.boxes.id is None:
                         continue
                     ids = yres.boxes.id.cpu().numpy().astype(int)
@@ -334,6 +379,7 @@ def run_arm(arm):
                     if not len(hit):
                         continue                              # track lost this frame
                     bb = xyxy[hit[0]]
+                    t["tids"][f], t["xyxy"][f] = t["tid"], bb
                     bx = (np.array([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2]), float(max(bb[2] - bb[0], bb[3] - bb[1])) * 1.2)
                 else:
                     if not t["started"]:
@@ -403,7 +449,7 @@ def run_arm(arm):
                     tk = np.stack([toks[b][i] for i in idx])
                     rel[idx] = apply_track(head[0], t["s3"][idx], t["s2"][idx], t["box"][idx], **I.head_inputs(head, tk, None))
             rels[b] = rel
-        if arm in ("T2", "T2r"):
+        if arm in ("T2", "T2r", "T3"):
             from mocap.multi import share_tilt
             pls = {b: Placement(W, H, FPS, K=info["K"]) for b in bodies}
             share_tilt(list(pls.values()))
@@ -414,6 +460,7 @@ def run_arm(arm):
                         cams[b][f] = pls[b].step(rels[b][f], T[b]["uv"][f])["cam_t"]
             for b in bodies:
                 res[f"uv_{b}"], res[f"rel_{b}"], res[f"cam_{b}"], res[f"box_{b}"] = T[b]["uv"], rels[b], cams[b], T[b]["box"]
+                res[f"tid_{b}"], res[f"xyxy_{b}"] = T[b]["tids"], T[b]["xyxy"]
             np.savez_compressed(p_out, bodies=np.array(bodies), **res)
             print(arm, name, n, "frames", flush=True)
             continue
@@ -434,6 +481,7 @@ def run_arm(arm):
                 for j, i in enumerate(idx):
                     cam[i] = pl.step(r[j], t["uv"][i])["cam_t"]
             res[f"uv_{b}"], res[f"rel_{b}"], res[f"cam_{b}"], res[f"box_{b}"] = t["uv"], rel, cam, t["box"]
+            res[f"tid_{b}"], res[f"xyxy_{b}"] = t["tids"], t["xyxy"]
         np.savez_compressed(p_out, bodies=np.array(bodies), **res)
         print(arm, name, n, "frames", flush=True)
     json.dump({"frame_ms_p50": float(np.median(ms["frame"])) if ms["frame"] else None,
@@ -460,7 +508,7 @@ def _extra_measures(arm, d, rows, by_name):
             cam = z.get(f"cam_{b}")
             if u is None:
                 continue
-            carry = HiddenCarry(FPS) if arm in ("T2", "T2r") else None
+            carry = HiddenCarry(FPS) if arm in ("T2", "T2r", "T3") else None
             last_box = None
             for f in range(n):
                 has = np.isfinite(u[f, 0, 0])
@@ -501,6 +549,81 @@ def _extra_measures(arm, d, rows, by_name):
     return {"right_person_nonoverlap_frames": round(nov_ok / max(nov_n, 1), 4), "nonoverlap_frames": nov_n,
             "wrong_body_frame_share": round(wb_bad / max(wb_n, 1), 4), "wrong_body_frames_scored": wb_n,
             "avatar_shown_out_of_frame": shown_out}
+
+
+def _box_person(bb, info, f, bodies):
+    """Who a tracker box is on: the true body box with the highest IoU (>= 0.2), else None."""
+    if bb is None or not np.isfinite(bb[0]):
+        return None
+    best, bi = None, 0.2
+    for o in bodies:
+        g = gt_box(info["kp2d"][o][f])
+        if g is None:
+            continue
+        ix = max(0, min(bb[2], g[2]) - max(bb[0], g[0])) * max(0, min(bb[3], g[3]) - max(bb[1], g[1]))
+        u = (bb[2] - bb[0]) * (bb[3] - bb[1]) + (g[2] - g[0]) * (g[3] - g[1]) - ix
+        if u > 0 and ix / u > bi:
+            best, bi = o, ix / u
+    return best
+
+
+def split(arm):
+    """T3: each identity failure / unrecovered break, per wrong track, into: switched, lost, reattached_wrong,
+    pose_wrong_body, other (reviews/mask/t3_plan.md)."""
+    rows = json.load(open(os.path.join(OUT, f"score_rows_{arm}.json")))
+    by_name = {v["name"]: v for v in all_seqs().values()}
+    cats = {"identity": collections.Counter(), "unrecovered": collections.Counter()}
+    for r in rows:
+        kinds = []
+        if r["id_fail"]:
+            kinds.append("identity")
+        if r["id_frame_fail"] and (r["recovery"] is None or r["recovery"] > 15):
+            kinds.append("unrecovered")
+        if not kinds:
+            continue
+        z = np.load(os.path.join(OUT, "arms", arm, r["name"] + ".npz"))
+        info = by_name[r["name"]]
+        bodies = sorted(info["kp2d"])
+        fc = min(info["frames"] - 1, r["end"] + WIN)
+        for me, other in ((r["a"], r["b"]), (r["b"], r["a"])):
+            u = z[f"uv_{me}"][fc]
+            if np.isfinite(u[0, 0]):
+                d = {}
+                for o in bodies:
+                    g = info["kp2d"][o][fc, :33]
+                    m = _inimg(g) & np.isfinite(u[:33, 0])
+                    if m.sum() >= MIN_JOINTS:
+                        d[o] = float(np.mean(np.linalg.norm(u[:33][m] - g[m], axis=1)))
+                pose_on = min(d, key=d.get) if d else None
+            else:
+                pose_on = None
+            if pose_on == me:
+                continue                                         # this track is fine
+            has_ids = f"tid_{me}" in z.files
+            bb = z[f"xyxy_{me}"][fc] if has_ids else None
+            if has_ids and not np.isfinite(bb[0]):
+                cat = "lost"
+            elif not has_ids:
+                cat = "other"                                     # arms without tracker ids (A family)
+            else:
+                bp = _box_person(bb, info, fc, bodies)
+                tid_now, tid_start = int(z[f"tid_{me}"][fc]), int(z[f"tid_{me}"][max(0, r["start"] - WIN)])
+                if bp == me:
+                    cat = "pose_wrong_body"
+                elif bp is not None and tid_now == tid_start:
+                    cat = "switched"
+                elif bp is not None:
+                    cat = "reattached_wrong"
+                else:
+                    cat = "other"
+            for k in kinds:
+                cats[k][cat] += 1
+    out = {k: dict(v) for k, v in cats.items()}
+    tr = sum(cats["identity"][c] for c in ("switched", "lost", "reattached_wrong"))
+    tot = sum(cats["identity"].values())
+    out["tracker_caused_share"] = round(tr / tot, 3) if tot else None
+    print(DATA, arm, json.dumps(out))
+    return out
 
 
 def score(arms):
@@ -664,8 +787,10 @@ if __name__ == "__main__":
     elif cmd == "mp":
         run_mp()
     elif cmd == "run":
-        if sys.argv[2] in ("B", "T2", "T2r"):
+        if sys.argv[2] in ("B", "T2", "T2r", "T3"):
             _no_lap()
         run_arm(sys.argv[2])
+    elif cmd == "split":
+        split(sys.argv[2])
     elif cmd == "score":
-        score(sys.argv[2:] or ["A", "A_trueid", "A_truepose", "A_grey", "A_trueid_grey", "B", "T2", "T2r"])
+        score(sys.argv[2:] or ["A", "A_trueid", "A_truepose", "A_grey", "A_trueid_grey", "B", "T2", "T2r", "T3"])

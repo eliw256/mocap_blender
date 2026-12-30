@@ -136,7 +136,7 @@ def draw_order(depths):
     return list(np.argsort(-np.nan_to_num(d, nan=-1e9)))
 
 
-def _ovl(A, B, frac=0.10):
+def _ovl(A, B, frac=0.10):  # noqa: E302
     iw = max(0, min(A[2], B[2]) - max(A[0], B[0]))
     ih = max(0, min(A[3], B[3]) - max(A[1], B[1]))
     sm = min((A[2] - A[0]) * (A[3] - A[1]), (B[2] - B[0]) * (B[3] - B[1]))
@@ -158,3 +158,138 @@ def reattach(lost, free, last_box, boxes):
     if c is None:
         return {a: max(free, key=lambda k: (free[k][2] - free[k][0]) * (free[k][3] - free[k][1]))}
     return {a: min(free, key=lambda k: np.hypot((free[k][0] + free[k][2]) / 2 - c[0], (free[k][1] + free[k][3]) / 2 - c[1]))}
+
+
+class Matcher:
+    """T3 (reviews/mask/t3_plan.md): who is who, on top of BoT-SORT's boxes. Nothing stored per person, no training:
+    each avatar learns its person's clothing colour during the session.
+
+    Per frame, all avatars are assigned to the person boxes jointly (Hungarian, SciPy) with
+        cost = position (predicted centre distance / avatar box height, capped at 3)
+             + 0.5 x |log size ratio|
+             + colour weight x Bhattacharyya distance of torso hue/saturation histograms
+             - 0.3 if the box keeps the avatar's BoT-SORT id,
+    and a pair is taken only if cost < GATE. Colour is learned only while the avatar's person stands clear of everyone
+    else and frozen while they overlap; while boxes overlap, colour counts less (their torsos mix). Lost avatars rely
+    on colour more the longer they are gone (position stops meaning much), which also undoes a swap once two people
+    separate: the joint assignment is re-solved every frame against the frozen colours."""
+
+    GATE, W_COLOUR, ID_BONUS = 2.5, 2.0, 0.3
+
+    SWAP_MARGIN = 0.1               # colour-only re-check at separation: swap only if clearly better
+    BYSTANDER_S = 1.0               # a track left unassigned this long is somebody else: never assigned
+    REENTRY_COLOUR = 0.3            # an avatar lost > 0.5 s comes back only on a clear colour match
+
+    def __init__(self, fps):
+        self.fps = fps
+        self.av = {}                 # key -> dict(box, vel, hist, n_hist, lost, tid, crowded_with, clear_for)
+        self.swaps = 0
+        self.unassigned = {}         # BoT-SORT id -> frames seen without an avatar
+
+    @staticmethod
+    def torso_hist(rgb, box):
+        import cv2
+        x0, y0, x1, y1 = [float(v) for v in box]
+        w, h = x1 - x0, y1 - y0
+        H, W = rgb.shape[:2]
+        a, b = int(max(0, x0 + 0.25 * w)), int(min(W, x0 + 0.75 * w))
+        c, d = int(max(0, y0 + 0.20 * h)), int(min(H, y0 + 0.55 * h))
+        if b - a < 4 or d - c < 4:
+            return None
+        hsv = cv2.cvtColor(np.ascontiguousarray(rgb[c:d, a:b]), cv2.COLOR_RGB2HSV)
+        hist = cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256]).ravel()
+        return hist / max(hist.sum(), 1e-6)
+
+    def add(self, key, box, tid, rgb):
+        self.av[key] = {"box": np.asarray(box, float), "vel": np.zeros(4), "hist": self.torso_hist(rgb, box),
+                        "n_hist": 1, "lost": 0, "tid": tid, "crowded_with": set(), "clear_for": 99}
+
+    @staticmethod
+    def _overlaps(box, others):
+        return any(_ovl(box, o, 0.05) for o in others)
+
+    def step(self, rgb, boxes, tids):
+        """boxes (n, 4) person boxes this frame, tids (n,) their BoT-SORT ids -> {avatar key: box index}."""
+        from scipy.optimize import linear_sum_assignment
+        keys = list(self.av)
+        n = len(boxes)
+        if not keys or not n:
+            for k in keys:
+                self.av[k]["lost"] += 1
+            return {}
+        hists = [self.torso_hist(rgb, b) for b in boxes]
+        crowded = [self._overlaps(boxes[j], [boxes[i] for i in range(n) if i != j]) for j in range(n)]
+        C = np.full((len(keys), n), 1e3)
+        for i, k in enumerate(keys):
+            a = self.av[k]
+            pred = a["box"] + a["vel"] * min(a["lost"] + 1, int(self.fps))
+            ah = max(pred[3] - pred[1], 1.0)
+            lost_s = a["lost"] / self.fps
+            w_pos = 1.0 if lost_s < 0.5 else max(0.1, 1.0 - lost_s)      # far-away returns: colour decides
+            for j in range(n):
+                b = boxes[j]
+                cp = np.hypot((b[0] + b[2] - pred[0] - pred[2]) / 2, (b[1] + b[3] - pred[1] - pred[3]) / 2) / ah
+                cs = abs(np.log(max(b[3] - b[1], 1.0) / ah))
+                cc = 0.0
+                if a["hist"] is not None and hists[j] is not None:
+                    cc = float(np.sqrt(max(0.0, 1.0 - np.sum(np.sqrt(a["hist"] * hists[j])))))
+                wc = self.W_COLOUR * (0.3 if crowded[j] else 1.0) * (1.0 + min(lost_s, 2.0))
+                C[i, j] = w_pos * min(cp, 3.0) + 0.5 * cs + wc * cc - (self.ID_BONUS if tids[j] == a["tid"] else 0.0)
+                if tids[j] != a["tid"] and self.unassigned.get(int(tids[j]), 0) >= self.BYSTANDER_S * self.fps:
+                    C[i, j] = 1e3                                   # a bystander, seen for a while without an avatar
+                if lost_s > 0.5 and not (a["hist"] is not None and hists[j] is not None and cc < self.REENTRY_COLOUR):
+                    C[i, j] = 1e3                                   # long gone: back only on a clear colour match
+        rows, cols = linear_sum_assignment(C)
+        out = {}
+        for i, j in zip(rows, cols):
+            if C[i, j] < self.GATE:
+                out[keys[i]] = int(j)
+        # who overlaps whom now (by assigned boxes); an overlap group that has come apart is re-checked by colour alone
+        now = {k: {o for o in out if o != k and _ovl(boxes[out[k]], boxes[out[o]], 0.05)} for k in out}
+        for k in keys:
+            a = self.av[k]
+            if k in out and now[k]:
+                a["crowded_with"] |= now[k]
+                a["clear_for"] = 0
+            elif k in out:
+                a["clear_for"] += 1
+        for k in list(out):
+            a = self.av[k]
+            partners = [o for o in a["crowded_with"] if o in out and not now.get(o)]
+            if a["clear_for"] == 1 and partners and not now[k]:
+                for o in partners:
+                    hk, ho = self.av[k]["hist"], self.av[o]["hist"]
+                    jk, jo = out[k], out[o]
+                    if hk is None or ho is None or hists[jk] is None or hists[jo] is None:
+                        continue
+                    bd = lambda p, q: float(np.sqrt(max(0.0, 1.0 - np.sum(np.sqrt(p * q)))))
+                    keep = bd(hk, hists[jk]) + bd(ho, hists[jo])
+                    swap = bd(hk, hists[jo]) + bd(ho, hists[jk])
+                    if swap + self.SWAP_MARGIN < keep:
+                        out[k], out[o] = jo, jk
+                        self.av[k]["box"], self.av[o]["box"] = self.av[o]["box"].copy(), self.av[k]["box"].copy()
+                        self.av[k]["vel"], self.av[o]["vel"] = np.zeros(4), np.zeros(4)
+                        self.swaps += 1
+                    self.av[o]["crowded_with"].discard(k)
+                a["crowded_with"] = set()
+        taken = {int(tids[out[k]]) for k in out}
+        for j in range(n):
+            t = int(tids[j])
+            if t not in taken:
+                self.unassigned[t] = self.unassigned.get(t, 0) + 1
+        for i, k in enumerate(keys):
+            a = self.av[k]
+            if k in out:
+                j = out[k]
+                b = np.asarray(boxes[j], float)
+                a["vel"] = 0.7 * a["vel"] + 0.3 * (b - a["box"]) if a["lost"] == 0 else np.zeros(4)
+                a["box"], a["lost"], a["tid"] = b, 0, int(tids[j])
+                if not crowded[j] and hists[j] is not None and a["clear_for"] >= int(0.5 * self.fps):
+                    # learn colour only while standing clear, and not in the first 0.5 s after an overlap
+                    a["n_hist"] += 1
+                    r = max(0.02, 1.0 / a["n_hist"])
+                    a["hist"] = hists[j] if a["hist"] is None else (1 - r) * a["hist"] + r * hists[j]
+            else:
+                a["lost"] += 1
+                a["vel"] = a["vel"] * 0.8
+        return out
