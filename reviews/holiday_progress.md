@@ -242,3 +242,16 @@ updated after each chunk of work. It is also the working session's memory across
   tracker-caused failures is not met. I stopped tuning after v2.
 - **One-person guard passes.**
 - **Next:** tune on a held-out half, a hidden state during overlap, and the matcher only at separation and re-entry.
+
+### Dec 30–31: card T4 (Eli: "Build T4: keep BoT-SORT's tracking, use the matcher only when people separate or come back, treat an avatar that loses its box in an overlap as hidden, and tune on half of BEDLAM, test on the other half.")
+- **PR #28** (on #27), card e93.
+- **Method:** split by sequence and committed first. Tuned on the tuning half with cached BoT-SORT output (box
+  failures 15 → 7). Scored once on the test half.
+- **Test half:** identity 11 vs T2's 11, with 0 events fixed and 0 newly broken. Doesn't beat T2, so stopped per
+  plan.
+- **Pasted / ballroom:** 1 and 3 identity failures (bars met); ballroom pose and order better.
+- **One-person guard fails:** Eli isn't re-acquired (365 vs 659 frames), because the colour return check replaced
+  T2's unambiguous re-attach.
+- **Finding:** the separation check rarely fires in 4–8 s BEDLAM clips (no colour learned yet). The hard cases start
+  overlapped at the hand assignment.
+- **Recommendation:** keep the hidden state and restore T2's re-attach.
