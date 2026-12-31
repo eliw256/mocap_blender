@@ -93,6 +93,20 @@ def h4d_prep():
             print(name, len(names), "frames, PnP inliers", len(inl), "/", len(X), flush=True)
 
 
+# T4 settings frozen from the BEDLAM tuning half (out/two_person/bedlam/t4_tune.json); never changed after
+T4_PARAMS = {"K": 10, "margin": 0.05, "ret": 0.25, "too_close": 0.1, "learn_after": 15}
+
+
+def split_filter(names):
+    """T4_SPLIT=tune|test: keep only that half of BEDLAM (reviews/mask/t4_split.json)."""
+    half = os.environ.get("T4_SPLIT")
+    if DATA != "bedlam" or not half:
+        return names
+    sp = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reviews", "mask", "t4_split.json")))
+    keep = set(sp[half])
+    return [n for n in names if (n if isinstance(n, str) else n[1] if isinstance(n, tuple) else n) in keep]
+
+
 def labels():
     z = np.load(os.path.join(SCENE, "labels.npz"), allow_pickle=True)
     return {k: z[k] for k in z.files}
@@ -257,11 +271,12 @@ def run_arm(arm):
     from mocap.distill.temporal import apply_track, load_head
     from mocap.placement import Placement
     ev = json.load(open(os.path.join(OUT, "events.json")))
-    seqs = sorted({e["seq"] for e in ev})
     S = all_seqs()
+    keep = set(split_filter([e["name"] for e in ev]))
+    seqs = sorted({e["seq"] for e in ev if e["name"] in keep})
     eng, head = EngineStudent(SE.CKPT), load_head(SE.HEAD)
     yolo = None
-    if ("grey" in arm or arm in ("B", "T2", "T2r", "T3")):
+    if ("grey" in arm or arm in ("B", "T2", "T2r", "T3", "T4")):
         _no_lap()
         from ultralytics import YOLO
         yolo = YOLO(os.path.join(REPO, "out", "mask", "models", "yolo11s-seg.pt"))
@@ -292,7 +307,7 @@ def run_arm(arm):
             t0 = time.perf_counter()
             yres = None
             if yolo is not None:
-                if arm in ("B", "T2", "T2r", "T3"):
+                if arm in ("B", "T2", "T2r", "T3", "T4"):
                     yres = yolo.track(np.ascontiguousarray(fr[..., ::-1]), persist=True, tracker=(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mocap", "botsort_reid.yaml") if arm == "T2r" else "botsort.yaml"),
                                       classes=[0], conf=0.25, verbose=False, retina_masks=False)[0]
                 else:
@@ -327,10 +342,37 @@ def run_arm(arm):
                 assign = matcher.step(fr, xyxy_, ids_)
             elif arm == "T3" and matcher is not None:
                 matcher.step(fr, np.zeros((0, 4)), np.zeros(0, int))
+            if arm == "T4":
+                from mocap.multi import Gatekeeper, Matcher
+                if matcher is None:
+                    matcher = Gatekeeper(FPS, **T4_PARAMS)
+                nb = 0 if (yres is None or yres.boxes is None) else len(yres.boxes)
+                ids_ = yres.boxes.id.cpu().numpy().astype(int) if nb and yres.boxes.id is not None else np.full(nb, -1)
+                xyxy_ = yres.boxes.xyxy.cpu().numpy() if nb else np.zeros((0, 4))
+                hs_ = np.stack([(lambda h: h if h is not None else np.full(128, np.nan))(Matcher.torso_hist(fr, bb)) for bb in xyxy_]) if nb else np.zeros((0, 128))
+                used = set()
+                for b in bodies:                              # hand assignment on each person's first visible frame
+                    if b in matcher.av:
+                        continue
+                    g = gt_box(info["kp2d"][b][f])
+                    if g is None:
+                        continue
+                    best, iou = None, 0.3
+                    for j, bb in enumerate(xyxy_):
+                        if j in used or ids_[j] < 0:
+                            continue
+                        ix = max(0, min(bb[2], g[2]) - max(bb[0], g[0])) * max(0, min(bb[3], g[3]) - max(bb[1], g[1]))
+                        u = (bb[2] - bb[0]) * (bb[3] - bb[1]) + (g[2] - g[0]) * (g[3] - g[1]) - ix
+                        if u > 0 and ix / u > iou:
+                            best, iou = j, ix / u
+                    if best is not None:
+                        used.add(best)
+                        matcher.add(b, int(ids_[best]))
+                assign = matcher.step(xyxy_, ids_, hs_)
             for b in bodies:
                 t = T[b]
                 gtb = box_from_gt(info["kp2d"][b][f])
-                if arm == "T3":
+                if arm in ("T3", "T4"):
                     if b not in assign:
                         continue
                     j = assign[b]
@@ -342,7 +384,7 @@ def run_arm(arm):
                     crops.append(crop_square(np.ascontiguousarray(fr), bx[0], bx[1]))
                     who.append((b, bx))
                     continue
-                if arm in ("B", "T2", "T2r", "T3"):
+                if arm in ("B", "T2", "T2r", "T3", "T4"):
                     if yres is None or yres.boxes.id is None:
                         continue
                     ids = yres.boxes.id.cpu().numpy().astype(int)
@@ -449,7 +491,7 @@ def run_arm(arm):
                     tk = np.stack([toks[b][i] for i in idx])
                     rel[idx] = apply_track(head[0], t["s3"][idx], t["s2"][idx], t["box"][idx], **I.head_inputs(head, tk, None))
             rels[b] = rel
-        if arm in ("T2", "T2r", "T3"):
+        if arm in ("T2", "T2r", "T3", "T4"):
             from mocap.multi import share_tilt
             pls = {b: Placement(W, H, FPS, K=info["K"]) for b in bodies}
             share_tilt(list(pls.values()))
@@ -508,7 +550,7 @@ def _extra_measures(arm, d, rows, by_name):
             cam = z.get(f"cam_{b}")
             if u is None:
                 continue
-            carry = HiddenCarry(FPS) if arm in ("T2", "T2r", "T3") else None
+            carry = HiddenCarry(FPS) if arm in ("T2", "T2r", "T3", "T4") else None
             last_box = None
             for f in range(n):
                 has = np.isfinite(u[f, 0, 0])
@@ -629,6 +671,8 @@ def split(arm):
 def score(arms):
     """Per arm: failure counts per overlap event (definitions fixed in reviews/mask/t1_plan.md)."""
     ev = json.load(open(os.path.join(OUT, "events.json")))
+    keep = set(split_filter([e["name"] for e in ev]))
+    ev = [e for e in ev if e["name"] in keep]
     S = all_seqs()
     by_name = {v["name"]: v for v in S.values()}
     res = {}
@@ -787,7 +831,7 @@ if __name__ == "__main__":
     elif cmd == "mp":
         run_mp()
     elif cmd == "run":
-        if sys.argv[2] in ("B", "T2", "T2r", "T3"):
+        if sys.argv[2] in ("B", "T2", "T2r", "T3", "T4"):
             _no_lap()
         run_arm(sys.argv[2])
     elif cmd == "split":

@@ -1,0 +1,533 @@
+{
+ "T2": 15,
+ "T4": [
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.05,
+    "ret": 0.25,
+    "too_close": 0.1,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.05,
+    "ret": 0.25,
+    "too_close": 0.1,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 20,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.05,
+    "ret": 0.25,
+    "too_close": 0.2,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.05,
+    "ret": 0.25,
+    "too_close": 0.2,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 20,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.05,
+    "ret": 0.35,
+    "too_close": 0.1,
+    "learn_after": 3
+   },
+   "fails": 8,
+   "stats": {
+    "swaps": 0,
+    "returns": 28,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.05,
+    "ret": 0.35,
+    "too_close": 0.1,
+    "learn_after": 15
+   },
+   "fails": 8,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.05,
+    "ret": 0.35,
+    "too_close": 0.2,
+    "learn_after": 3
+   },
+   "fails": 8,
+   "stats": {
+    "swaps": 0,
+    "returns": 28,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.05,
+    "ret": 0.35,
+    "too_close": 0.2,
+    "learn_after": 15
+   },
+   "fails": 8,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.1,
+    "ret": 0.25,
+    "too_close": 0.1,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.1,
+    "ret": 0.25,
+    "too_close": 0.1,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 20,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.1,
+    "ret": 0.25,
+    "too_close": 0.2,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.1,
+    "ret": 0.25,
+    "too_close": 0.2,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 20,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.1,
+    "ret": 0.35,
+    "too_close": 0.1,
+    "learn_after": 3
+   },
+   "fails": 8,
+   "stats": {
+    "swaps": 0,
+    "returns": 28,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.1,
+    "ret": 0.35,
+    "too_close": 0.1,
+    "learn_after": 15
+   },
+   "fails": 8,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.1,
+    "ret": 0.35,
+    "too_close": 0.2,
+    "learn_after": 3
+   },
+   "fails": 8,
+   "stats": {
+    "swaps": 0,
+    "returns": 28,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 5,
+    "margin": 0.1,
+    "ret": 0.35,
+    "too_close": 0.2,
+    "learn_after": 15
+   },
+   "fails": 8,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 103
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.05,
+    "ret": 0.25,
+    "too_close": 0.1,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 104
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.05,
+    "ret": 0.25,
+    "too_close": 0.1,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 104
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.05,
+    "ret": 0.25,
+    "too_close": 0.2,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 104
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.05,
+    "ret": 0.25,
+    "too_close": 0.2,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 104
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.05,
+    "ret": 0.35,
+    "too_close": 0.1,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 105
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.05,
+    "ret": 0.35,
+    "too_close": 0.1,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 105
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.05,
+    "ret": 0.35,
+    "too_close": 0.2,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 105
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.05,
+    "ret": 0.35,
+    "too_close": 0.2,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 105
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.1,
+    "ret": 0.25,
+    "too_close": 0.1,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 104
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.1,
+    "ret": 0.25,
+    "too_close": 0.1,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 104
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.1,
+    "ret": 0.25,
+    "too_close": 0.2,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 104
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.1,
+    "ret": 0.25,
+    "too_close": 0.2,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 21,
+    "too_close": 0,
+    "hidden": 104
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.1,
+    "ret": 0.35,
+    "too_close": 0.1,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 105
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.1,
+    "ret": 0.35,
+    "too_close": 0.1,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 105
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.1,
+    "ret": 0.35,
+    "too_close": 0.2,
+    "learn_after": 3
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 105
+   }
+  },
+  {
+   "params": {
+    "K": 10,
+    "margin": 0.1,
+    "ret": 0.35,
+    "too_close": 0.2,
+    "learn_after": 15
+   },
+   "fails": 7,
+   "stats": {
+    "swaps": 0,
+    "returns": 26,
+    "too_close": 0,
+    "hidden": 105
+   }
+  }
+ ],
+ "chosen": {
+  "params": {
+   "K": 10,
+   "margin": 0.05,
+   "ret": 0.25,
+   "too_close": 0.1,
+   "learn_after": 15
+  },
+  "fails": 7,
+  "stats": {
+   "swaps": 0,
+   "returns": 21,
+   "too_close": 0,
+   "hidden": 104
+  }
+ }
+}
